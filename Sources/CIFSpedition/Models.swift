@@ -1,0 +1,287 @@
+import Foundation
+import SwiftData
+
+// MARK: - Aufzählungen
+
+enum PartnerRolle: String, CaseIterable, Identifiable, Codable {
+    case kunde = "Kunde"
+    case frachtfuehrer = "Frachtführer / Reederei"
+    case agent = "Agent"
+    case sonstige = "Sonstige"
+    var id: Self { self }
+}
+
+enum AuftragStatus: String, CaseIterable, Identifiable, Codable {
+    case angelegt = "Angelegt"
+    case angeboten = "Angeboten"
+    case gebucht = "Gebucht"
+    case unterwegs = "Unterwegs"
+    case zugestellt = "Zugestellt"
+    case abgerechnet = "Abgerechnet"
+    case storniert = "Storniert"
+    var id: Self { self }
+
+    var istOffen: Bool {
+        [.angelegt, .angeboten, .gebucht, .unterwegs].contains(self)
+    }
+}
+
+enum Transportart: String, CaseIterable, Identifiable, Codable {
+    case lkw = "LKW"
+    case seeFCL = "Seefracht FCL"
+    case seeLCL = "Seefracht LCL"
+    case luft = "Luftfracht"
+    case kombiniert = "Kombiniert"
+    var id: Self { self }
+}
+
+enum Vorlagen {
+    static let incoterms = ["EXW", "FCA", "FAS", "FOB", "CFR", "CIF", "CPT", "CIP", "DAP", "DPU", "DDP"]
+
+    static let packstueckArten = [
+        "Palette", "Europalette", "Karton", "Kiste", "Fass", "Sack",
+        "Container 20'", "Container 40'", "Container 40' HC", "Fahrzeug", "Sonstiges"
+    ]
+
+    static let kostenpositionen = [
+        "Vorlauf", "Hauptlauf", "Nachlauf", "Seefracht", "Luftfracht",
+        "THC Abgangshafen", "THC Zielhafen", "Zollabfertigung Export", "Zollabfertigung Import",
+        "B/L-Gebühr / Dokumentation", "Versicherung", "Lagerung", "Verpackung"
+    ]
+}
+
+// MARK: - Partner (Kunden, Frachtführer, Agenten)
+
+@Model
+final class Partner {
+    var name: String = ""
+    var rolleRaw: String = PartnerRolle.kunde.rawValue
+    var strasse: String = ""
+    var plz: String = ""
+    var ort: String = ""
+    var land: String = "Deutschland"
+    var ansprechpartner: String = ""
+    var telefon: String = ""
+    var email: String = ""
+    var ustId: String = ""
+    var notizen: String = ""
+    var erstelltAm: Date = Date()
+
+    @Relationship(deleteRule: .nullify, inverse: \Auftrag.kunde)
+    var auftraegeAlsKunde: [Auftrag]? = []
+
+    @Relationship(deleteRule: .nullify, inverse: \Auftrag.frachtfuehrer)
+    var auftraegeAlsFrachtfuehrer: [Auftrag]? = []
+
+    init(name: String = "", rolle: PartnerRolle = .kunde) {
+        self.name = name
+        self.rolleRaw = rolle.rawValue
+    }
+
+    var rolle: PartnerRolle {
+        get { PartnerRolle(rawValue: rolleRaw) ?? .kunde }
+        set { rolleRaw = newValue.rawValue }
+    }
+
+    var plzOrt: String {
+        "\(plz) \(ort)".trimmingCharacters(in: .whitespaces)
+    }
+
+    var adresseMehrzeilig: String {
+        [name, strasse, plzOrt, land].filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    var adresseEinzeilig: String {
+        [strasse, plzOrt, land].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    var alleAuftraege: [Auftrag] {
+        ((auftraegeAlsKunde ?? []) + (auftraegeAlsFrachtfuehrer ?? []))
+            .sorted { $0.datum > $1.datum }
+    }
+}
+
+// MARK: - Auftrag / Sendung
+
+@Model
+final class Auftrag {
+    var nummer: String = ""
+    var datum: Date = Date()
+    var statusRaw: String = AuftragStatus.angelegt.rawValue
+    var transportartRaw: String = Transportart.lkw.rawValue
+    var incoterm: String = "DAP"
+    var kundenReferenz: String = ""
+
+    var kunde: Partner?
+    var frachtfuehrer: Partner?
+
+    var absender: String = ""
+    var empfaenger: String = ""
+    var abholort: String = ""
+    var abholdatum: Date = Date()
+    var zielort: String = ""
+    var zustelldatum: Date = Date()
+
+    var warenbeschreibung: String = ""
+    var gefahrgut: Bool = false
+    var blNummer: String = ""
+    var containerNummer: String = ""
+    /// Booking Confirmation der Reederei
+    var bookingNummer: String = ""
+    /// Z-Nummer (Zoll)
+    var zNummer: String = ""
+    var notizen: String = ""
+
+    /// Pfad des Auftragsordners im iCloud-Laufwerk (leer = noch kein Ordner)
+    var ordnerPfad: String = ""
+
+    @Relationship(deleteRule: .cascade, inverse: \Packstueck.auftrag)
+    var packstuecke: [Packstueck]? = []
+
+    @Relationship(deleteRule: .cascade, inverse: \Kostenposition.auftrag)
+    var positionen: [Kostenposition]? = []
+
+    @Relationship(deleteRule: .nullify, inverse: \Rechnung.auftrag)
+    var rechnungen: [Rechnung]? = []
+
+    init(nummer: String) {
+        self.nummer = nummer
+    }
+
+    var status: AuftragStatus {
+        get { AuftragStatus(rawValue: statusRaw) ?? .angelegt }
+        set { statusRaw = newValue.rawValue }
+    }
+
+    var transportart: Transportart {
+        get { Transportart(rawValue: transportartRaw) ?? .lkw }
+        set { transportartRaw = newValue.rawValue }
+    }
+
+    var packstueckeSortiert: [Packstueck] {
+        (packstuecke ?? []).sorted { $0.erstelltAm < $1.erstelltAm }
+    }
+
+    var positionenSortiert: [Kostenposition] {
+        (positionen ?? []).sorted { $0.erstelltAm < $1.erstelltAm }
+    }
+
+    var rechnungenSortiert: [Rechnung] {
+        (rechnungen ?? []).sorted { $0.datum < $1.datum }
+    }
+
+    var gesamtAnzahl: Int { packstueckeSortiert.reduce(0) { $0 + $1.anzahl } }
+    var gesamtGewicht: Double { packstueckeSortiert.reduce(0) { $0 + $1.gewichtGesamt } }
+    var gesamtVolumen: Double { packstueckeSortiert.reduce(0) { $0 + $1.volumenM3 } }
+
+    var summeEinkauf: Double { positionenSortiert.reduce(0) { $0 + $1.einkauf } }
+    var summeVerkauf: Double { positionenSortiert.reduce(0) { $0 + $1.verkauf } }
+    var marge: Double { summeVerkauf - summeEinkauf }
+    var margeProzent: Double { summeVerkauf == 0 ? 0 : marge / summeVerkauf * 100 }
+
+    var route: String {
+        let von = abholort.isEmpty ? "?" : abholort
+        let nach = zielort.isEmpty ? "?" : zielort
+        return "\(von) → \(nach)"
+    }
+}
+
+// MARK: - Packstück
+
+@Model
+final class Packstueck {
+    var anzahl: Int = 1
+    var art: String = "Palette"
+    var inhalt: String = ""
+    var markierung: String = ""
+    /// Gewicht je Stück in kg
+    var gewichtKg: Double = 0
+    var laengeCm: Double = 120
+    var breiteCm: Double = 80
+    var hoeheCm: Double = 100
+    var erstelltAm: Date = Date()
+    var auftrag: Auftrag?
+
+    init() {}
+
+    var gewichtGesamt: Double { Double(anzahl) * gewichtKg }
+    var volumenM3: Double { Double(anzahl) * laengeCm * breiteCm * hoeheCm / 1_000_000 }
+}
+
+// MARK: - Kostenposition (Kalkulation Einkauf/Verkauf)
+
+@Model
+final class Kostenposition {
+    var bezeichnung: String = ""
+    var einkauf: Double = 0
+    var verkauf: Double = 0
+    var mwstSatz: Double = 19
+    var erstelltAm: Date = Date()
+    var auftrag: Auftrag?
+
+    init(bezeichnung: String = "") {
+        self.bezeichnung = bezeichnung
+    }
+
+    var marge: Double { verkauf - einkauf }
+}
+
+// MARK: - Rechnung
+
+struct RechnungsZeile: Codable, Hashable, Identifiable {
+    var id = UUID()
+    var bezeichnung: String
+    var netto: Double
+    var mwstSatz: Double
+
+    /// MwSt-Beträge je Steuersatz
+    static func mwstAnteile(_ zeilen: [RechnungsZeile]) -> [(satz: Double, betrag: Double)] {
+        var proSatz: [Double: Double] = [:]
+        for z in zeilen { proSatz[z.mwstSatz, default: 0] += z.netto }
+        return proSatz
+            .map { eintrag in (satz: eintrag.key, betrag: eintrag.value * eintrag.key / 100) }
+            .sorted { $0.satz > $1.satz }
+    }
+}
+
+@Model
+final class Rechnung {
+    var nummer: String = ""
+    var datum: Date = Date()
+    var faelligAm: Date = Date()
+    var leistungsdatum: Date = Date()
+    var bezahlt: Bool = false
+    var bezahltAm: Date?
+    var storniert: Bool = false
+
+    // Angaben werden beim Erstellen festgeschrieben, damit spätere
+    // Änderungen am Auftrag die Rechnung nicht verändern.
+    var empfaengerAdresse: String = ""
+    var empfaengerUstId: String = ""
+    var auftragNummer: String = ""
+    var kundenReferenz: String = ""
+    var leistungstext: String = ""
+    var zeilen: [RechnungsZeile] = []
+    var notiz: String = ""
+
+    var auftrag: Auftrag?
+
+    init(nummer: String) {
+        self.nummer = nummer
+    }
+
+    var netto: Double { zeilen.reduce(0) { $0 + $1.netto } }
+
+    var mwstNachSatz: [(satz: Double, betrag: Double)] {
+        RechnungsZeile.mwstAnteile(zeilen)
+    }
+
+    var mwst: Double { mwstNachSatz.reduce(0) { $0 + $1.betrag } }
+    var brutto: Double { netto + mwst }
+
+    var ueberfaellig: Bool { !bezahlt && !storniert && faelligAm < Date() }
+
+    var empfaengerName: String {
+        empfaengerAdresse.components(separatedBy: "\n").first ?? ""
+    }
+}
