@@ -30,6 +30,7 @@ extension AuftragStatus {
         case .zugestellt: .green
         case .abgerechnet: .teal
         case .storniert: .red
+        case .archiviert: .brown
         }
     }
 }
