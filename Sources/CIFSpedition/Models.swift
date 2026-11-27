@@ -19,6 +19,7 @@ enum AuftragStatus: String, CaseIterable, Identifiable, Codable {
     case zugestellt = "Zugestellt"
     case abgerechnet = "Abgerechnet"
     case storniert = "Storniert"
+    case archiviert = "Archiviert"
     var id: Self { self }
 
     var istOffen: Bool {
@@ -134,6 +135,8 @@ final class Auftrag {
 
     /// Pfad des Auftragsordners im iCloud-Laufwerk (leer = noch kein Ordner)
     var ordnerPfad: String = ""
+    /// false = Ordner stammt aus dem Import und wird von der App nie umbenannt oder verändert
+    var ordnerVerwaltet: Bool = true
 
     @Relationship(deleteRule: .cascade, inverse: \Packstueck.auftrag)
     var packstuecke: [Packstueck]? = []
