@@ -1,0 +1,18 @@
+name: DMG bauen
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  dmg:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: App bauen und DMG erzeugen
+        run: bash DMG-erstellen.command
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CIF-Spedition-DMG
+          path: CIF-Spedition.dmg
