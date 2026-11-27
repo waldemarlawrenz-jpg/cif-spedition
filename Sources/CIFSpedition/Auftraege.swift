@@ -48,6 +48,12 @@ struct AuftragListe: View {
                 .pickerStyle(.menu)
             }
             ToolbarItem {
+                Button(action: importieren) {
+                    Label("Bestehende Aufträge importieren", systemImage: "square.and.arrow.down.on.square")
+                }
+                .help("Bestehende Auftragsordner aus dem iCloud-Ordner einlesen")
+            }
+            ToolbarItem {
                 Button(action: neuerAuftrag) {
                     Label("Neuer Auftrag", systemImage: "plus")
                 }
@@ -72,6 +78,17 @@ struct AuftragListe: View {
         } message: {
             Text(meldung ?? "")
         }
+    }
+
+    private func importieren() {
+        var basis = AuftragsOrdner.basis
+        if basis == nil, let gewaehlt = AuftragsOrdner.basisWaehlen() {
+            UserDefaults.standard.set(gewaehlt.path, forKey: Einstellung.ordnerBasis.rawValue)
+            basis = gewaehlt
+        }
+        guard let basis else { return }
+        let ergebnis = AuftragsImport.importieren(aus: basis, in: context)
+        meldung = ergebnis.text
     }
 
     private func neuerAuftrag() {
