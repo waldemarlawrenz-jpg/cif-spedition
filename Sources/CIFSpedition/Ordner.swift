@@ -72,12 +72,30 @@ enum AuftragsOrdner {
         return panel.runModal() == .OK ? panel.url : nil
     }
 
+    private static let monateDE = ["januar", "februar", "märz", "april", "mai", "juni", "juli",
+                                   "august", "september", "oktober", "november", "dezember"]
+    private static let monateEN = ["january", "february", "march", "april", "may", "june", "july",
+                                   "august", "september", "october", "november", "december"]
+
+    /// Nutzt einen vorhandenen Ordner, wenn er passt ("11", "11 November", "November" …), sonst "11"
+    private static func passenderOrdner(in dir: URL, kurz: String, namen: [String]) -> URL {
+        let inhalt = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        let treffer = inhalt.first { n in
+            if n == kurz { return true }
+            if n.hasPrefix(kurz), let naechstes = n.dropFirst(kurz.count).first, !naechstes.isNumber { return true }
+            let klein = n.lowercased()
+            return namen.contains { klein.contains($0) }
+        }
+        return dir.appending(path: treffer ?? kurz, directoryHint: .isDirectory)
+    }
+
     static func monatsOrdner(fuer datum: Date) -> URL? {
         guard let basis else { return nil }
         let k = Calendar.current.dateComponents([.year, .month], from: datum)
-        return basis
-            .appending(path: String(format: "%04ld", k.year ?? 0), directoryHint: .isDirectory)
-            .appending(path: String(format: "%02ld", k.month ?? 0), directoryHint: .isDirectory)
+        let jahr = passenderOrdner(in: basis, kurz: String(format: "%04ld", k.year ?? 0), namen: [])
+        let m = (k.month ?? 1) - 1
+        let namen = (0..<12).contains(m) ? [monateDE[m], monateEN[m]] : []
+        return passenderOrdner(in: jahr, kurz: String(format: "%02ld", k.month ?? 0), namen: namen)
     }
 
     static func vorhandeneNummern(fuer datum: Date) -> [String] {
@@ -122,7 +140,7 @@ enum AuftragsOrdner {
     }
 
     static func infoSchreiben(_ a: Auftrag) {
-        guard !a.ordnerPfad.isEmpty, FileManager.default.fileExists(atPath: a.ordnerPfad) else { return }
+        guard a.ordnerVerwaltet, !a.ordnerPfad.isEmpty, FileManager.default.fileExists(atPath: a.ordnerPfad) else { return }
         let url = URL(fileURLWithPath: a.ordnerPfad).appending(path: "Auftragsinfo.txt")
         let neu = infoText(a)
         if (try? String(contentsOf: url, encoding: .utf8)) == neu { return }
@@ -132,6 +150,8 @@ enum AuftragsOrdner {
     /// Legt den Ordner an oder benennt ihn um, wenn sich Kunde/Referenz geändert haben.
     @discardableResult
     static func anlegenOderAktualisieren(_ auftrag: Auftrag) -> String? {
+        // importierte Ordner nie verändern
+        if !auftrag.ordnerVerwaltet { return nil }
         guard let monat = monatsOrdner(fuer: auftrag.datum) else {
             return "Kein Basisordner gewählt (Einstellungen → Nummern & Ordner)."
         }
@@ -169,7 +189,16 @@ enum AuftragsOrdner {
         guard let auftrag, !auftrag.ordnerPfad.isEmpty,
               FileManager.default.fileExists(atPath: auftrag.ordnerPfad) else { return nil }
         var url = URL(fileURLWithPath: auftrag.ordnerPfad, isDirectory: true)
-        if let name = unterordnerName(beginntMit: nr) {
+        let vorhanden = (try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []
+        if !auftrag.ordnerVerwaltet {
+            // alter Auftragsordner: in "4) Dokumente" ablegen, sonst direkt in den Auftragsordner
+            if let doku = vorhanden.first(where: { $0.localizedCaseInsensitiveContains("dokument") }) {
+                url.append(path: doku, directoryHint: .isDirectory)
+            }
+        } else if let name = vorhanden.first(where: { $0.hasPrefix(nr) }) {
+            // passender Unterordner existiert schon
+            url.append(path: name, directoryHint: .isDirectory)
+        } else if let name = unterordnerName(beginntMit: nr) {
             url.append(path: name, directoryHint: .isDirectory)
             try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         }
