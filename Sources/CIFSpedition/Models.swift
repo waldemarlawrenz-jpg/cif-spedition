@@ -104,6 +104,9 @@ final class Partner {
     @Relationship(deleteRule: .nullify, inverse: \Auftrag.trucker)
     var auftraegeAlsTrucker: [Auftrag]? = []
 
+    @Relationship(deleteRule: .nullify, inverse: \Auftrag.trucker2)
+    var auftraegeAlsTrucker2: [Auftrag]? = []
+
     @Relationship(deleteRule: .nullify, inverse: \Auftrag.ladestelle)
     var auftraegeAlsLadestelle: [Auftrag]? = []
 
@@ -166,6 +169,20 @@ final class Auftrag {
     var richtungRaw: String = Richtung.ausfuhr.rawValue
     /// true = Vor-/Nachlauf per Zug statt per Truck
     var vorlaufZug: Bool = false
+    /// Halblauf: Hinlauf (leer zur Ladestelle) und Rücklauf (voll zum Terminal) an zwei verschiedene Trucker
+    var halblauf: Bool = false
+    /// Trucker für den Rücklauf beim Halblauf
+    var trucker2: Partner?
+    /// Referenzen für den Trucker
+    var pickupReferenz: String = ""
+    var ladeReferenz: String = ""
+    var abgabeReferenz: String = ""
+    /// Container und Schiffsdaten (distantPast = noch nicht eingetragen)
+    var containertyp: String = ""
+    var containerAnzahl: Int = 1
+    var etd: Date = Date.distantPast
+    var eta: Date = Date.distantPast
+    var closing: Date = Date.distantPast
 
     var absender: String = ""
     var empfaenger: String = ""
