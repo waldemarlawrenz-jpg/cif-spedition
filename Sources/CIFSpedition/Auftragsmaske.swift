@@ -49,7 +49,7 @@ struct MaskeKopf: View {
                         .textSelection(.enabled)
                     Text(auftrag.kunde?.name ?? "Kunde fehlt")
                         .font(.title3)
-                        .foregroundStyle(auftrag.kunde == nil ? Color.orange : Color.primary)
+                        .foregroundStyle(auftrag.kunde == nil ? Color.red : Color.primary)
                         .lineLimit(1)
                     if !auftrag.reedereiKurz.isEmpty {
                         Text(auftrag.reedereiKurz)
@@ -72,7 +72,7 @@ struct MaskeKopf: View {
                     .fixedSize()
                     .help("Mail an Kunden oder Trucker vorbereiten")
                     // Status ergibt sich aus den Schritten – hier nur Anzeige, Stornieren usw. im Menü
-                    StatusBadge(text: auftrag.status.rawValue, farbe: auftrag.status.farbe)
+                    StatusBadge(text: auftrag.statusText, farbe: auftrag.status.farbe)
                     Menu {
                         StatusMenue(auftrag: auftrag)
                     } label: {
@@ -99,7 +99,7 @@ struct MaskeKopf: View {
                     Button {
                         waehlen(.gebuchtReeder)
                     } label: {
-                        Label("BC von der Reederei fehlt noch – hier eintragen", systemImage: "exclamationmark.triangle.fill")
+                        Label("Buchungsnummer (BC) der Reederei fehlt noch – hier eintragen", systemImage: "exclamationmark.triangle.fill")
                             .font(.callout.weight(.semibold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 10)
@@ -173,11 +173,9 @@ struct MeilensteinLeiste: View {
         Ablauf.statusReihenfolge.firstIndex(of: s) ?? 0
     }
 
+    /// Dieselben Worte wie im Ablauf darunter
     private func name(_ s: AuftragStatus) -> String {
-        if s == .gebuchtReeder && auftrag.transportart == .luft { return "Gebucht Airline" }
-        if s == .gebuchtTrucker && auftrag.transportart == .lkw { return "Trucker gebucht" }
-        if s == .gebuchtTrucker && auftrag.richtung == .einfuhr { return "Nachlauf gebucht" }
-        return s.rawValue
+        auftrag.statusName(s)
     }
 
     @ViewBuilder
@@ -288,15 +286,9 @@ struct AblaufSection: View {
                           mailKunde: mailKunde, mailTrucker: mailTrucker)
             UnterpunkteListe(auftrag: auftrag, vorlage: v, ich: ich)
             HStack(spacing: 8) {
-                Text("Erledigt von").foregroundStyle(.secondary)
-                Picker("Erledigt von", selection: $ich) {
-                    Text("– wer bist du? –").tag("")
-                    ForEach(team, id: \.self) { name in
-                        Text(name).tag(name)
-                    }
-                }
-                .labelsHidden()
-                .fixedSize()
+                MitarbeiterMenue(vorsatz: "als ")
+                    .foregroundStyle(.secondary)
+                    .help("Der Schritt wird mit diesem Namen abgehakt – klicken zum Ändern")
                 Spacer(minLength: 8)
                 Button {
                     auftrag.ueberspringen(v.id, von: ich)
@@ -310,7 +302,6 @@ struct AblaufSection: View {
                     Label("Erledigt", systemImage: "checkmark")
                 }
                 .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.return, modifiers: .command)
                 .help("Schritt abhaken (⌘↩)")
             }
         }
@@ -414,6 +405,7 @@ struct SchrittFelder: View {
 
     @Query(sort: \Partner.name) private var partner: [Partner]
     @State private var neuerTrucker = false
+    @AppStorage("maskeKostenOffen") private var kostenOffen = false
 
     private var truckerListe: [Partner] { partner.filter { $0.rolle == .trucker } }
 
@@ -455,7 +447,7 @@ struct SchrittFelder: View {
             feld("Airline") {
                 AdressWahl(rolle: .frachtfuehrer, auswahl: $auftrag.frachtfuehrer, weitereRollen: [.agent, .sonstige])
             }
-            feld("Booking-Nummer") { text("Nummer", $auftrag.bookingNummer) }
+            feld("Buchungsnummer der Airline") { text("Nummer", $auftrag.bookingNummer) }
         case "bcKunde":
             feld("Mail an den Kunden") {
                 Button(action: mailKunde) {
@@ -477,7 +469,7 @@ struct SchrittFelder: View {
         case "abgeholt":
             feld("Abgeholt am") { datum($auftrag.abholdatum) }
         case "zoll":
-            feld(auftrag.richtung == .einfuhr ? "Zoll-Nr." : "MRN / Z-Nummer") { text("Nummer", $auftrag.zNummer) }
+            feld(auftrag.richtung == .einfuhr ? "Zoll-Nummer" : "Zoll-Nummer (MRN / Z-Nummer)") { text("Nummer", $auftrag.zNummer) }
         case "bl":
             feld("B/L-Nummer") { text("Nummer", $auftrag.blNummer) }
             feld("Art / Notiz") { notiz("Original / Seaway / Telex") }
@@ -486,11 +478,23 @@ struct SchrittFelder: View {
         case "zugestellt":
             feld("Zugestellt am") { datum($auftrag.zustelldatum) }
         case "rechnung":
-            feld(auftrag.summeVerkauf == 0 ? "Erst Verkaufspreise unter „Packstücke & Kosten“ eintragen" : "Verkauf \(auftrag.summeVerkauf.euro)") {
-                Button(action: rechnung) {
-                    Label("Rechnung erstellen", systemImage: "eurosign.circle")
+            if auftrag.summeVerkauf == 0 {
+                feld("Für die Rechnung fehlen noch die Verkaufspreise") {
+                    Button {
+                        kostenOffen = true
+                    } label: {
+                        Label("Preise eintragen", systemImage: "eurosign.circle")
+                    }
+                    .help("Öffnet weiter unten „Ware, Kosten & Notizen“ mit der Kalkulation")
                 }
-                .disabled(auftrag.summeVerkauf == 0 || auftrag.kunde == nil)
+            } else {
+                feld("Verkauf \(auftrag.summeVerkauf.euro)") {
+                    Button(action: rechnung) {
+                        Label("Rechnung erstellen", systemImage: "eurosign.circle")
+                    }
+                    .disabled(auftrag.kunde == nil)
+                    .help(auftrag.kunde == nil ? "Erst einen Kunden wählen" : "Rechnung aus der Kalkulation erstellen")
+                }
             }
         default:
             feld("Notiz") { notiz(vorlage.hinweis) }
@@ -618,12 +622,14 @@ struct SchnellNummern: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(alignment: .center, spacing: 8) {
             if auftrag.transportart != .lkw {
                 feld("BC", $auftrag.bookingNummer, rot: auftrag.bcFehlt)
+                    .help("BC = Buchungsnummer (Booking Confirmation) der Reederei bzw. Airline")
             }
             if mitContainer {
                 feld("Container", $auftrag.containerNummer, rot: false)
+                    .help("Container-Nummer, z. B. MSCU1234567 – mit gültiger Nummer wird „Container geladen“ abgehakt")
                 ContainerPruefung(nummer: auftrag.containerNummer)
                 if !auftrag.containerNummer.isEmpty {
                     let gesendet = auftrag.letzteMail(AuftragsMail.containerArt)
@@ -667,13 +673,16 @@ struct SchnellNummern: View {
     }
 
     private func feld(_ titel: String, _ wert: Binding<String>, rot: Bool) -> some View {
-        HStack(spacing: 4) {
+        HStack(alignment: .center, spacing: 4) {
             if !kompakt {
                 Text(titel)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(rot ? Color.red : Color.secondary)
             }
-            TextField(kompakt ? titel : "", text: wert)
+            // ohne eigene Beschriftung und linksbündig – sonst rückt das Formular das Feld nach unten und rechts
+            TextField(titel, text: wert, prompt: kompakt ? Text(titel) : nil)
+                .labelsHidden()
+                .multilineTextAlignment(.leading)
                 .textFieldStyle(.roundedBorder)
                 .font(.callout.monospaced())
                 .frame(minWidth: 100, maxWidth: 150)

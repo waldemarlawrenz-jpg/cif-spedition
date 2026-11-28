@@ -50,8 +50,8 @@ enum SchrittKategorie: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .buchung: .blue
         case .zoll: .purple
-        case .bl: .orange
-        case .rechnung: .green
+        case .bl: .teal
+        case .rechnung: .indigo
         case .fertig: .gray
         }
     }
@@ -281,6 +281,25 @@ extension Auftrag {
 
     var naechsteKategorie: SchrittKategorie { naechsterSchritt?.kategorie ?? .fertig }
 
+    /// Farbe für „Als Nächstes“ – überall gleich:
+    /// Rot = blockiert (Buchungsnummer fehlt), Orange = nachfassen, sonst die Farbe der Kategorie
+    var naechsteFarbe: Color {
+        guard status.istOffen else { return status.farbe }
+        if let n = naechsterSchritt, bcFehlt, n.id == "reederei" || n.id == "airline" { return .red }
+        if freigabeOffen { return .orange }
+        return naechsteKategorie.farbe
+    }
+
+    /// Name eines Status in den Worten des Ablaufs (z. B. „Bei Reederei gebucht“, „Trucker gebucht“)
+    func statusName(_ s: AuftragStatus) -> String {
+        guard let schritt = ablauf.first(where: { $0.status == s }) else { return s.rawValue }
+        // ohne den Zusatz „(Truck)“ / „(Zug)“
+        return schritt.titel.components(separatedBy: " (").first ?? schritt.titel
+    }
+
+    /// Aktueller Status in den Worten des Ablaufs
+    var statusText: String { statusName(status) }
+
     /// Schritte aus den eingetragenen Feldern ableiten:
     /// Buchungsnummer → "bei Reederei gebucht" (LKW: Trucker, Luft: Airline) → Status "Gebucht";
     /// Trucker ausgewählt → "Trucker gebucht";
@@ -362,7 +381,7 @@ struct SchrittKurzinfo: View {
             Text("\(auftrag.erledigteSchritte)/\(auftrag.ablauf.count)")
                 .monospacedDigit()
             if let n = auftrag.naechsterSchritt {
-                Text("Als Nächstes: \(auftrag.naechsterText)").lineLimit(1).foregroundStyle(n.kategorie.farbe)
+                Text("Als Nächstes: \(auftrag.naechsterText)").lineLimit(1).foregroundStyle(auftrag.naechsteFarbe)
             } else {
                 Text("Alle Schritte erledigt").foregroundStyle(.green)
             }

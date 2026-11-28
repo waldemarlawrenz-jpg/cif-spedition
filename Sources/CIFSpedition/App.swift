@@ -7,9 +7,9 @@ struct CIFSpeditionApp: App {
     let container: ModelContainer
 
     init() {
+        let ordner = URL.applicationSupportDirectory
+            .appending(path: "CIFSpedition", directoryHint: .isDirectory)
         do {
-            let ordner = URL.applicationSupportDirectory
-                .appending(path: "CIFSpedition", directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: ordner, withIntermediateDirectories: true)
             let config = ModelConfiguration(url: ordner.appending(path: "Daten.store"))
             container = try ModelContainer(
@@ -17,8 +17,28 @@ struct CIFSpeditionApp: App {
                 configurations: config
             )
         } catch {
-            fatalError("Datenbank konnte nicht geöffnet werden: \(error)")
+            CIFSpeditionApp.datenFehler(error, ordner: ordner)
         }
+    }
+
+    /// Daten lassen sich nicht öffnen: verständliche Meldung statt Absturz. Die Daten bleiben unverändert liegen.
+    private static func datenFehler(_ fehler: Error, ordner: URL) -> Never {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.regular)
+        app.activate(ignoringOtherApps: true)
+        let a = NSAlert()
+        a.alertStyle = .critical
+        a.messageText = "Die Daten konnten nicht geöffnet werden"
+        a.informativeText = "CIF Spedition kann die gespeicherten Aufträge gerade nicht lesen. "
+            + "Es wurde nichts gelöscht – die Daten liegen unverändert im Datenordner. "
+            + "Bitte die App neu starten. Hilft das nicht, den Datenordner sichern und Waldemar Bescheid geben."
+            + "\n\nTechnische Meldung: \(fehler.localizedDescription)"
+        a.addButton(withTitle: "Datenordner zeigen")
+        a.addButton(withTitle: "Beenden")
+        if a.runModal() == .alertFirstButtonReturn {
+            NSWorkspace.shared.activateFileViewerSelecting([ordner])
+        }
+        exit(1)
     }
 
     var body: some Scene {
@@ -41,6 +61,7 @@ struct CIFSpeditionApp: App {
                     Task { await UpdateDialog.pruefen(stumm: false) }
                 }
             }
+            AuftragBefehle()
         }
 
         Settings {
@@ -50,9 +71,8 @@ struct CIFSpeditionApp: App {
 }
 
 enum Bereich: String, CaseIterable, Identifiable, Hashable {
-    case uebersicht = "Übersicht"
+    case heute = "Heute"
     case auftraege = "Aufträge"
-    case wochenplan = "Wochenplan"
     case partner = "Kunden & Partner"
     case rechnungen = "Rechnungen"
 
@@ -60,23 +80,38 @@ enum Bereich: String, CaseIterable, Identifiable, Hashable {
 
     var symbol: String {
         switch self {
-        case .uebersicht: "square.grid.2x2"
+        case .heute: "checklist"
         case .auftraege: "shippingbox"
-        case .wochenplan: "calendar"
         case .partner: "person.2"
         case .rechnungen: "doc.text"
         }
     }
 }
 
+/// Was die Auftragsliste als Nächstes tun soll (kommt aus der Menüleiste oder der Schnellsuche)
+enum ListenBefehl: Equatable {
+    case neu
+    case importieren
+    case zeigen(PersistentIdentifier, Date)
+}
+
+extension Notification.Name {
+    static let cifNeuerAuftrag = Notification.Name("cifNeuerAuftrag")
+    static let cifImport = Notification.Name("cifImport")
+    static let cifSchnellsuche = Notification.Name("cifSchnellsuche")
+}
+
 struct ContentView: View {
     @Environment(\.modelContext) private var context
-    @State private var bereich: Bereich? = .auftraege
+    @State private var bereich: Bereich? = .heute
     @State private var auftragID: PersistentIdentifier?
     @State private var partnerID: PersistentIdentifier?
     @State private var rechnungID: PersistentIdentifier?
-    /// Wochenplan: Auftrag rechts ein- oder ausgeblendet
+    /// Auftrag rechts ein- oder ausgeblendet (Heute und Aufträge)
     @AppStorage("wochenplanAuftragZeigen") private var auftragZeigen = true
+    @State private var listenBefehl: ListenBefehl?
+    @State private var schnellsuche = false
+    @State private var werFragen = false
 
     /// Schritte aus vorhandenen Feldern ableiten (z. B. bei früher importierten Aufträgen)
     private func schritteNachziehen() {
@@ -88,6 +123,13 @@ struct ContentView: View {
         try? context.save()
     }
 
+    /// Der Auftrag, der gerade rechts offen ist (für die Menüleiste)
+    private var gewaehlterAuftrag: Auftrag? {
+        guard bereich == .heute || bereich == .auftraege, let id = auftragID else { return nil }
+        let a: Auftrag? = context.registeredModel(for: id)
+        return a
+    }
+
     var body: some View {
         NavigationSplitView {
             List(Bereich.allCases, selection: $bereich) { b in
@@ -95,72 +137,19 @@ struct ContentView: View {
             }
             .navigationSplitViewColumnWidth(min: 180, ideal: 200)
             .safeAreaInset(edge: .bottom) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("C.I.F GmbH").font(.caption.bold())
-                    Text("Speditionssoftware · Prototyp").font(.caption2).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    MitarbeiterMenue()
+                        .help("Wer arbeitet an diesem Mac? Der Name steht bei jedem erledigten Schritt.")
+                    Text("C.I.F GmbH · Speditionssoftware").font(.caption2).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)
             }
         } detail: {
-            switch bereich ?? .auftraege {
-            case .uebersicht:
-                UebersichtView(oeffneAuftrag: { a in
-                    bereich = .auftraege
-                    auftragID = a.persistentModelID
-                })
-            case .auftraege:
-                // Auftragstabelle über die ganze Breite, Auftrag rechts als ausblendbare Seitenleiste
-                AuftragListe(auswahl: $auftragID)
-                    .inspector(isPresented: $auftragZeigen) {
-                        auftragDetail
-                            .inspectorColumnWidth(min: 380, ideal: 480, max: 760)
-                    }
-                    .onChange(of: auftragID) {
-                        if auftragID != nil { auftragZeigen = true }
-                    }
-            case .wochenplan:
-                // Wochenplan über die ganze Breite, Auftrag rechts als ausblendbare Seitenleiste
-                WochenplanView(auswahl: $auftragID)
-                    .inspector(isPresented: $auftragZeigen) {
-                        auftragDetail
-                            .inspectorColumnWidth(min: 380, ideal: 480, max: 760)
-                    }
-                    .onChange(of: auftragID) {
-                        if auftragID != nil { auftragZeigen = true }
-                    }
-            case .partner:
-                HSplitView {
-                    PartnerListe(auswahl: $partnerID)
-                        .frame(minWidth: 300, idealWidth: 380, maxWidth: 560, maxHeight: .infinity)
-                    Group {
-                        if let id = partnerID, let p: Partner = context.registeredModel(for: id) {
-                            PartnerDetail(partner: p).id(id)
-                        } else {
-                            ContentUnavailableView("Kein Partner ausgewählt", systemImage: "person.2")
-                        }
-                    }
-                    .frame(minWidth: 400, maxWidth: .infinity, maxHeight: .infinity)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .rechnungen:
-                HSplitView {
-                    RechnungListe(auswahl: $rechnungID)
-                        .frame(minWidth: 280, idealWidth: 340, maxWidth: 480)
-                    Group {
-                        if let id = rechnungID, let r: Rechnung = context.registeredModel(for: id) {
-                            RechnungDetail(rechnung: r).id(id)
-                        } else {
-                            ContentUnavailableView("Keine Rechnung ausgewählt", systemImage: "doc.text",
-                                                   description: Text("Rechnungen erstellst du im Auftrag unter „Dokumente“."))
-                        }
-                    }
-                    .frame(minWidth: 400, maxWidth: .infinity)
-                }
-            }
+            detail
         }
         .toolbar {
-            if bereich == .wochenplan || bereich == .auftraege {
+            if bereich == .heute || bereich == .auftraege {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
                         withAnimation { auftragZeigen.toggle() }
@@ -172,11 +161,86 @@ struct ContentView: View {
                 }
             }
         }
+        .focusedSceneValue(\.aktuellerAuftrag, gewaehlterAuftrag)
+        .onReceive(NotificationCenter.default.publisher(for: .cifNeuerAuftrag)) { _ in
+            bereich = .auftraege
+            listenBefehl = .neu
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .cifImport)) { _ in
+            bereich = .auftraege
+            listenBefehl = .importieren
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .cifSchnellsuche)) { _ in
+            schnellsuche = true
+        }
+        .sheet(isPresented: $schnellsuche) {
+            Schnellsuche { a in
+                bereich = .auftraege
+                listenBefehl = .zeigen(a.persistentModelID, a.abholdatum)
+            }
+        }
+        .sheet(isPresented: $werFragen) {
+            MitarbeiterWahl()
+        }
         .task {
             schritteNachziehen()
             Stammadressen.anlegenFallsNoetig(context)
             Kundennummern.vergeben(context)
+            // einmal fragen, wer an diesem Mac arbeitet – danach steht der Name automatisch bei jedem Schritt
+            if Team.aktuell.isEmpty && !Team.mitarbeiter.isEmpty { werFragen = true }
         }
+    }
+
+    @ViewBuilder
+    private var detail: some View {
+        switch bereich ?? .heute {
+        case .heute:
+            // Aufgabenliste über die ganze Breite, Auftrag rechts als ausblendbare Seitenleiste
+            mitAuftrag(HeuteView(auswahl: $auftragID))
+        case .auftraege:
+            // Auftragstabelle über die ganze Breite, Auftrag rechts als ausblendbare Seitenleiste
+            mitAuftrag(AuftragListe(auswahl: $auftragID, befehl: $listenBefehl))
+        case .partner:
+            HSplitView {
+                PartnerListe(auswahl: $partnerID)
+                    .frame(minWidth: 300, idealWidth: 380, maxWidth: 560, maxHeight: .infinity)
+                Group {
+                    if let id = partnerID, let p: Partner = context.registeredModel(for: id) {
+                        PartnerDetail(partner: p).id(id)
+                    } else {
+                        ContentUnavailableView("Kein Partner ausgewählt", systemImage: "person.2")
+                    }
+                }
+                .frame(minWidth: 400, maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .rechnungen:
+            HSplitView {
+                RechnungListe(auswahl: $rechnungID)
+                    .frame(minWidth: 280, idealWidth: 340, maxWidth: 480)
+                Group {
+                    if let id = rechnungID, let r: Rechnung = context.registeredModel(for: id) {
+                        RechnungDetail(rechnung: r).id(id)
+                    } else {
+                        ContentUnavailableView("Keine Rechnung ausgewählt", systemImage: "doc.text",
+                                               description: Text("Rechnungen erstellst du im Auftrag beim Schritt „Abgerechnet“."))
+                    }
+                }
+                .frame(minWidth: 400, maxWidth: .infinity)
+            }
+        }
+    }
+
+    /// Liste links, der gewählte Auftrag rechts
+    private func mitAuftrag<Inhalt: View>(_ inhalt: Inhalt) -> some View {
+        inhalt
+            .inspector(isPresented: $auftragZeigen) {
+                auftragDetail
+                    .inspectorColumnWidth(min: 380, ideal: 480, max: 760)
+            }
+            .onChange(of: auftragID) {
+                if auftragID != nil { auftragZeigen = true }
+            }
     }
 
     @ViewBuilder
@@ -185,7 +249,7 @@ struct ContentView: View {
             AuftragDetail(auftrag: a).id(id)
         } else {
             ContentUnavailableView("Kein Auftrag ausgewählt", systemImage: "shippingbox",
-                                   description: Text("Klicke auf einen Auftrag oder lege mit + einen neuen an."))
+                                   description: Text("Klicke auf einen Auftrag oder lege mit ⌘N einen neuen an."))
         }
     }
 }

@@ -5,6 +5,8 @@ import SwiftData
 //
 // Das Wichtigste zuerst: Kunde, Ladedatum, Ladestelle, Containertyp, Bestimmungshafen.
 // Die Auftragsnummer kommt gleich aus dem Monat des Ladedatums.
+// Sobald der Kunde gewählt ist, schlägt die App Ladestelle, Reederei, Container und Ziel
+// aus seinem letzten Auftrag vor – die meisten Kunden verschiffen immer gleich.
 
 struct NeuerAuftragDaten {
     var kunde: Partner?
@@ -34,8 +36,49 @@ struct NeuerAuftragSheet: View {
     @State private var transportart: Transportart = .seeFCL
     @State private var richtung: Richtung = .ausfuhr
     @State private var auftragsAnzahl = 1
+    /// Auftragsnummer, aus der die Vorschläge stammen (leer = nichts vorgeschlagen)
+    @State private var vorschlagAus = ""
 
     private var mitContainer: Bool { transportart == .seeFCL }
+
+    /// Leere Felder aus dem letzten Auftrag dieses Kunden (gleiche Transportart) füllen
+    private func vorschlagen() {
+        // frühere Vorschläge (z. B. vom vorher gewählten Kunden) zurücknehmen
+        if !vorschlagAus.isEmpty { vorschlagLeeren() }
+        guard let k = kunde else { return }
+        let letzter = (k.auftraegeAlsKunde ?? [])
+            .filter { $0.transportart == transportart && $0.status != .storniert }
+            .max { $0.abholdatum < $1.abholdatum }
+        guard let l = letzter else { return }
+        var uebernommen = false
+        if ladestelle == nil, let s = l.ladestelle {
+            ladestelle = s
+            uebernommen = true
+        }
+        if reederei == nil, transportart != .lkw, let r = l.frachtfuehrer {
+            reederei = r
+            uebernommen = true
+        }
+        if mitContainer, containertyp.isEmpty, Containertypen.alle.contains(l.containertyp) {
+            containertyp = l.containertyp
+            anzahl = max(1, l.containerAnzahl)
+            uebernommen = true
+        }
+        if bestimmungshafen.isEmpty, !l.zielort.isEmpty {
+            bestimmungshafen = l.zielort
+            uebernommen = true
+        }
+        vorschlagAus = uebernommen ? l.nummer : ""
+    }
+
+    private func vorschlagLeeren() {
+        ladestelle = nil
+        reederei = nil
+        containertyp = ""
+        anzahl = 1
+        bestimmungshafen = ""
+        vorschlagAus = ""
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -84,6 +127,21 @@ struct NeuerAuftragSheet: View {
                 }
             }
             .formStyle(.grouped)
+            .onChange(of: kunde?.persistentModelID) { vorschlagen() }
+            .onChange(of: transportart) { vorschlagen() }
+            if !vorschlagAus.isEmpty {
+                HStack(spacing: 8) {
+                    Image(systemName: "wand.and.stars").foregroundStyle(Color.accentColor)
+                    Text("Ladestelle, Reederei, Container und Ziel aus dem letzten Auftrag \(vorschlagAus) vorgeschlagen – bitte kurz prüfen.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                    Button("Leeren") { vorschlagLeeren() }
+                        .controlSize(.small)
+                }
+                .padding(.horizontal, 4)
+            }
             HStack(spacing: 8) {
                 Text("Anzahl Aufträge")
                 Text("\(auftragsAnzahl)")

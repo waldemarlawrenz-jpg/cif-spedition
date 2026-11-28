@@ -26,11 +26,12 @@ extension AuftragStatus {
         case .angelegt: .gray
         case .gebuchtReeder: .blue
         case .gebuchtTrucker: .indigo
-        case .geladen: .orange
+        case .geladen: .cyan
         case .zolldocs: .purple
-        case .blVersendet: .pink
-        case .abgerechnet: .teal
-        case .storniert: .red
+        case .blVersendet: .teal
+        // Grün = erledigt; Rot und Orange bleiben für „blockiert“ und „nachfassen“
+        case .abgerechnet: .green
+        case .storniert: .gray
         case .archiviert: .brown
         }
     }

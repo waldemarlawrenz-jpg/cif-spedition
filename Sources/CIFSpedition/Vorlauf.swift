@@ -287,8 +287,8 @@ struct BuchungFelder: View {
             gruppe("Häfen & Closing", "clock") {
                 feldBox("Abgangshafen") { eingabe("", $auftrag.abgangshafen) }
                 feldBox("Bestimmungshafen") { eingabe("", $auftrag.zielort) }
-                feldBox("CY-Closing (Terminal)") { OptionalDatum(datum: $auftrag.closing, mitUhrzeit: true) }
-                feldBox("Doc-Closing (SI / VGM)") { OptionalDatum(datum: $auftrag.docClosing, mitUhrzeit: true) }
+                feldBox("Ladeschluss am Terminal (CY-Closing)") { OptionalDatum(datum: $auftrag.closing, mitUhrzeit: true) }
+                feldBox("Dokumentenschluss (SI / VGM)") { OptionalDatum(datum: $auftrag.docClosing, mitUhrzeit: true) }
             }
         }
     }
@@ -362,7 +362,7 @@ struct VorlaufFelder: View {
                 gruppe("Voll abgeben", "arrow.up.to.line") {
                     feldBox("Abgabeterminal") { AdressWahl(rolle: .terminal, auswahl: $auftrag.abgabeTerminal) }
                     feldBox("Abgabe-Referenz") { eingabe("Referenz", $auftrag.abgabeReferenz) }
-                    feldBox("CY-Closing") { OptionalDatum(datum: $auftrag.closing, mitUhrzeit: true) }
+                    feldBox("Ladeschluss (CY-Closing)") { OptionalDatum(datum: $auftrag.closing, mitUhrzeit: true) }
                 }
             }
         }
