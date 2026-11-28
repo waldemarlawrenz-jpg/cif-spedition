@@ -120,8 +120,8 @@ extension Auftrag {
 
     // MARK: Mail-Protokoll
 
-    func mailMerken(_ art: String, an: String) {
-        mails = mails + [MailEintrag(art: art, an: an, am: Date(), von: Team.aktuell)]
+    func mailMerken(_ art: String, an: String, dateien: [String]? = nil) {
+        mails = mails + [MailEintrag(art: art, an: an, am: Date(), von: Team.aktuell, dateien: dateien)]
     }
 
     func letzteMail(_ art: String) -> MailEintrag? {
@@ -417,15 +417,17 @@ struct VorlaufFelder: View {
 
 enum AuftragsMail {
     /// Öffnet in Apple Mail eine fertige Mail – sie wird erst verschickt, wenn man auf Senden klickt
-    static func oeffnen(an empfaenger: String, betreff: String, text: String) {
+    static func oeffnen(an empfaenger: String, betreff: String, text: String, anhaenge: [URL] = []) {
         let liste = empfaenger.split(whereSeparator: { $0 == "," || $0 == ";" || $0 == " " })
             .map(String.init)
             .filter { !$0.isEmpty }
         if let dienst = NSSharingService(named: .composeEmail) {
             dienst.recipients = liste
             dienst.subject = betreff
-            if dienst.canPerform(withItems: [text]) {
-                dienst.perform(withItems: [text])
+            // Text plus Dateien als Anhang
+            let inhalt: [Any] = [text as Any] + anhaenge.map { $0 as Any }
+            if dienst.canPerform(withItems: inhalt) {
+                dienst.perform(withItems: inhalt)
                 return
             }
         }
@@ -540,6 +542,46 @@ enum AuftragsMail {
     }
 
     static let containerArt = "Container-Nr."
+
+    /// Entwurf (z. B. BL-Draft) als Anhang zur Prüfung an den Kunden
+    static func entwurfZurPruefung(_ a: Auftrag, dateien: [AuftragsDatei]) {
+        guard !dateien.isEmpty else { return }
+        let firma = Firma.aktuell
+        let ref = a.kundenReferenz.isEmpty ? "" : " / Ihre Ref. \(a.kundenReferenz)"
+        let istBL = dateien.contains { $0.name.lowercased().contains("bl") || $0.name.lowercased().contains("b/l") }
+        let art = istBL ? "BL-Entwurf" : "Entwurf"
+        // Frist: Doc-Closing, sonst in 2 Tagen
+        let frist: String
+        if a.docClosing.istGesetzt, a.docClosing > Date() {
+            frist = "bis spätestens \(a.docClosing.deutsch) \(a.docClosing.uhrzeit) (Doc-Closing)"
+        } else {
+            let tag = Calendar.current.date(byAdding: .day, value: 2, to: Date()) ?? Date()
+            frist = "möglichst bis \(tag.deutsch)"
+        }
+        let daten = block("Auftrag", [
+            ("Unsere Auftragsnummer", a.nummer),
+            ("Ihre Referenz", a.kundenReferenz),
+            ("Container", [a.containerNummer, a.containerText].filter { !$0.isEmpty }.joined(separator: " · ")),
+            ("Schiff / Reise", a.schiffText),
+            ("Bestimmungshafen", a.zielort),
+            ("Anhang", dateien.map(\.name).joined(separator: ", "))
+        ])
+        let text = """
+        Sehr geehrte Damen und Herren,
+
+        anbei erhalten Sie den \(art) zur Prüfung. Bitte prüfen Sie alle Angaben und geben Sie uns \(frist) Ihre Freigabe oder senden Sie uns Ihre Korrekturen.
+
+        \(daten)
+
+        \(gruss(firma))
+        """
+        oeffnen(an: a.kunde?.email ?? "", betreff: "Bitte prüfen: \(art) – Auftrag \(a.nummer)\(ref)",
+                text: text, anhaenge: dateien.map(\.url))
+        a.mailMerken(Auftrag.entwurfMailArt, an: a.kunde?.name ?? "", dateien: dateien.map(\.name))
+        if !a.istErledigt("entwurfGesendet") {
+            a.setzeSchritt("entwurfGesendet", erledigt: true)
+        }
+    }
     static let anfrageArt = "Buchungsanfrage"
 
     /// Buchungsanfrage an den Agenten bzw. direkt an die Reederei
