@@ -5,6 +5,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 VERSION="0.1"
+# Build-Nummer: bei GitHub die Nummer des Laufs (für das Selbst-Update der App)
+BUILD_NR="${GITHUB_RUN_NUMBER:-1}"
 APP_NAME="CIF Spedition"
 APP="build/${APP_NAME}.app"
 
@@ -27,8 +29,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleIdentifier</key><string>de.cifgmbh.spedition</string>
     <key>CFBundleExecutable</key><string>CIFSpedition</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>${VERSION}</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>${VERSION}.${BUILD_NR}</string>
+    <key>CFBundleVersion</key><string>${BUILD_NR}</string>
     <key>CFBundleDevelopmentRegion</key><string>de</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.business</string>
