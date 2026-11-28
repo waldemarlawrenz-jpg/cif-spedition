@@ -286,6 +286,14 @@ struct PlanKarte: View {
                     .font(.callout.weight(.semibold))
                     .lineLimit(1)
                 Spacer(minLength: 4)
+                if auftrag.bcFehlt {
+                    Text("BC fehlt")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Color.red, in: Capsule())
+                }
                 Text(String(auftrag.nummer.suffix(3)))
                     .font(.caption2)
                     .monospacedDigit()
