@@ -54,6 +54,12 @@ struct MaskeKopf: View {
                         .font(.title3)
                         .foregroundStyle(auftrag.kunde == nil ? Color.orange : Color.primary)
                         .lineLimit(1)
+                    if !auftrag.containerNummer.isEmpty {
+                        Text(auftrag.containerNummer)
+                            .font(.title3.monospaced())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                     if !auftrag.reedereiKurz.isEmpty {
                         Text(auftrag.reedereiKurz)
                             .font(.title3)
@@ -88,6 +94,8 @@ struct MaskeKopf: View {
                         schalter
                     }
                 }
+
+                SchnellNummern(auftrag: auftrag)
 
                 if auftrag.bcFehlt {
                     Button {
@@ -523,5 +531,46 @@ struct Aufklapper: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+// MARK: - BC und Container-Nummer schnell eintragen (Liste und Kopf)
+
+/// Nummer eintippen → der passende Schritt wird nach kurzer Pause automatisch abgehakt
+struct SchnellNummern: View {
+    @Bindable var auftrag: Auftrag
+    @State private var ersterLauf = true
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if auftrag.transportart != .lkw {
+                feld("BC", "Buchungsnr.", $auftrag.bookingNummer, rot: auftrag.bcFehlt)
+            }
+            if auftrag.transportart == .seeFCL || auftrag.transportart == .kombiniert {
+                feld("Container", "z. B. CSNU1234567", $auftrag.containerNummer, rot: false)
+            }
+        }
+        .task(id: auftrag.bookingNummer + "|" + auftrag.containerNummer) {
+            // beim ersten Anzeigen nichts tun, nur wenn wirklich etwas eingetippt wurde
+            if ersterLauf {
+                ersterLauf = false
+                return
+            }
+            try? await Task.sleep(for: .seconds(1.5))
+            if !Task.isCancelled { auftrag.automatischeSchritte() }
+        }
+    }
+
+    private func feld(_ titel: String, _ platzhalter: String, _ wert: Binding<String>, rot: Bool) -> some View {
+        HStack(spacing: 4) {
+            Text(titel)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(rot ? Color.red : Color.secondary)
+            TextField(platzhalter, text: wert)
+                .textFieldStyle(.roundedBorder)
+                .font(.callout.monospaced())
+                .frame(minWidth: 110, maxWidth: 170)
+                .onSubmit { auftrag.automatischeSchritte() }
+        }
     }
 }
