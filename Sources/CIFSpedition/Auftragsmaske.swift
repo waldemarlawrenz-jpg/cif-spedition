@@ -54,12 +54,6 @@ struct MaskeKopf: View {
                         .font(.title3)
                         .foregroundStyle(auftrag.kunde == nil ? Color.orange : Color.primary)
                         .lineLimit(1)
-                    if !auftrag.containerNummer.isEmpty {
-                        Text(auftrag.containerNummer)
-                            .font(.title3.monospaced())
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
                     if !auftrag.reedereiKurz.isEmpty {
                         Text(auftrag.reedereiKurz)
                             .font(.title3)
@@ -118,7 +112,7 @@ struct MaskeKopf: View {
     }
 
     private var eckdaten: some View {
-        Text("\(auftrag.kurzzeile.isEmpty ? auftrag.route : auftrag.kurzzeile) · Verladung \(auftrag.abholdatum.deutsch) · KW \(kw)")
+        Text("\(auftrag.kurzzeile) · KW \(kw)")
             .foregroundStyle(.secondary)
             .lineLimit(1)
     }
@@ -463,7 +457,7 @@ struct SchrittFelder: View {
         case "verladung":
             feld("Container-Nummer") {
                 HStack(spacing: 6) {
-                    text("z. B. CSQU3054383", $auftrag.containerNummer)
+                    text("", $auftrag.containerNummer)
                     ContainerPruefung(nummer: auftrag.containerNummer)
                 }
             }
@@ -557,10 +551,10 @@ struct SchnellNummern: View {
     var body: some View {
         HStack(spacing: 10) {
             if auftrag.transportart != .lkw {
-                feld("BC", "Buchungsnr.", $auftrag.bookingNummer, rot: auftrag.bcFehlt)
+                feld("BC", "", $auftrag.bookingNummer, rot: auftrag.bcFehlt)
             }
             if auftrag.transportart == .seeFCL || auftrag.transportart == .kombiniert {
-                feld("Container", "z. B. CSNU1234567", $auftrag.containerNummer, rot: false)
+                feld("Container", "", $auftrag.containerNummer, rot: false)
             }
         }
         .task(id: auftrag.bookingNummer + "|" + auftrag.containerNummer) {
