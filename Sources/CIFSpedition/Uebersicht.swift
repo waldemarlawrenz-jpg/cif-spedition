@@ -9,7 +9,7 @@ struct UebersichtView: View {
     var oeffneAuftrag: (Auftrag) -> Void
 
     private var offeneAuftraege: [Auftrag] { auftraege.filter { $0.status.istOffen } }
-    private var unterwegs: Int { auftraege.filter { $0.status == .unterwegs }.count }
+    private var unterwegs: Int { auftraege.filter { $0.status == .geladen }.count }
     private var offeneRechnungen: [Rechnung] { rechnungen.filter { !$0.bezahlt && !$0.storniert } }
     private var ueberfaellig: [Rechnung] { rechnungen.filter(\.ueberfaellig) }
 
@@ -31,7 +31,7 @@ struct UebersichtView: View {
 
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 14)], spacing: 14) {
                     Kachel(titel: "Offene Aufträge", wert: "\(offeneAuftraege.count)", symbol: "shippingbox", farbe: .blue)
-                    Kachel(titel: "Unterwegs", wert: "\(unterwegs)", symbol: "truck.box", farbe: .orange)
+                    Kachel(titel: "Geladen", wert: "\(unterwegs)", symbol: "truck.box", farbe: .orange)
                     Kachel(titel: "Offene Rechnungen",
                            wert: offeneRechnungen.reduce(0) { $0 + $1.brutto }.euro,
                            symbol: "eurosign.circle", farbe: .teal)
@@ -127,7 +127,7 @@ enum BeispielDaten {
         a.transportart = .seeFCL
         a.incoterm = "CFR"
         a.kundenReferenz = "PO-4711"
-        a.status = .gebucht
+        a.status = .gebuchtReeder
         a.absender = kunde.adresseMehrzeilig
         a.empfaenger = "Exemplo Lda.\nRua Exemplo 1\nLuanda\nAngola"
         a.abholort = "Bremerhaven"
