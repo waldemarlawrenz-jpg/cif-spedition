@@ -18,22 +18,19 @@ struct MaskeKopf: View {
 
     private var artIndex: Int {
         switch auftrag.transportart {
-        case .lkw: return 1
-        case .luft: return 2
+        case .seeLCL: return 1
+        case .lkw: return 2
+        case .luft: return 3
         default: return 0
         }
     }
 
     private func setzeArt(_ neu: Int) {
         switch neu {
-        case 1:
-            auftrag.transportart = .lkw
-        case 2:
-            auftrag.transportart = .luft
-        default:
-            if auftrag.transportart == .lkw || auftrag.transportart == .luft {
-                auftrag.transportart = .seeFCL
-            }
+        case 1: auftrag.transportart = .seeLCL
+        case 2: auftrag.transportart = .lkw
+        case 3: auftrag.transportart = .luft
+        default: auftrag.transportart = .seeFCL
         }
     }
 
@@ -74,19 +71,26 @@ struct MaskeKopf: View {
                     }
                     .fixedSize()
                     .help("Mail an Kunden oder Trucker vorbereiten")
-                    StatusWahl(auftrag: auftrag)
+                    // Status ergibt sich aus den Schritten – hier nur Anzeige, Stornieren usw. im Menü
+                    StatusBadge(text: auftrag.status.rawValue, farbe: auftrag.status.farbe)
+                    Menu {
+                        StatusMenue(auftrag: auftrag)
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("Stornieren, archivieren, Ordner öffnen …")
                 }
 
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) {
-                        eckdaten
-                        Spacer(minLength: 8)
-                        schalter
-                    }
-                    VStack(alignment: .leading, spacing: 10) {
-                        eckdaten
-                        schalter
-                    }
+                eckdaten
+                schalter
+                if !auftrag.mailUebersicht.isEmpty {
+                    Label("Gesendet: \(auftrag.mailUebersicht)", systemImage: "envelope.badge")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
 
                 SchnellNummern(auftrag: auftrag)
@@ -128,9 +132,10 @@ struct MaskeKopf: View {
             .labelsHidden()
             .fixedSize()
             Picker("Transportart", selection: artGruppe) {
-                Text("See").tag(0)
-                Text("LKW").tag(1)
-                Text("Luft").tag(2)
+                Text("See FCL").tag(0)
+                Text("See LCL").tag(1)
+                Text("LKW").tag(2)
+                Text("Luft").tag(3)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -281,6 +286,7 @@ struct AblaufSection: View {
             }
             SchrittFelder(auftrag: auftrag, vorlage: v, rechnung: rechnung,
                           mailKunde: mailKunde, mailTrucker: mailTrucker)
+            UnterpunkteListe(auftrag: auftrag, vorlage: v, ich: ich)
             HStack(spacing: 8) {
                 Text("Erledigt von").foregroundStyle(.secondary)
                 Picker("Erledigt von", selection: $ich) {
@@ -368,6 +374,8 @@ struct SchrittKompakt: View {
             if offen {
                 SchrittFelder(auftrag: auftrag, vorlage: vorlage, rechnung: rechnung,
                               mailKunde: mailKunde, mailTrucker: mailTrucker)
+                    .padding(.leading, 30)
+                UnterpunkteListe(auftrag: auftrag, vorlage: vorlage, ich: Team.aktuell)
                     .padding(.leading, 30)
                 if erledigt {
                     HStack(spacing: 8) {
@@ -462,10 +470,9 @@ struct SchrittFelder: View {
             feld("ETD") { OptionalDatum(datum: $auftrag.etd) }
         case "verladung":
             feld("Container-Nummer") {
-                HStack(spacing: 6) {
-                    text("", $auftrag.containerNummer)
-                    ContainerPruefung(nummer: auftrag.containerNummer)
-                }
+                Text("Oben im Kopf eintragen – mit gültiger Nummer wird der Schritt automatisch abgehakt.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
             }
         case "abgeholt":
             feld("Abgeholt am") { datum($auftrag.abholdatum) }
@@ -547,20 +554,81 @@ struct Aufklapper: View {
     }
 }
 
-// MARK: - BC und Container-Nummer schnell eintragen (Liste und Kopf)
+// MARK: - Unterpunkte eines Schritts (kleine Häkchen in der Karte)
+
+struct UnterpunkteListe: View {
+    let auftrag: Auftrag
+    let vorlage: SchrittVorlage
+    let ich: String
+
+    var body: some View {
+        if !vorlage.unterpunkte.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(vorlage.unterpunkte) { u in
+                    Toggle(isOn: Binding(
+                        get: { auftrag.istErledigt(u.id) },
+                        set: { auftrag.setzeSchritt(u.id, erledigt: $0, von: ich) }
+                    )) {
+                        HStack(spacing: 6) {
+                            Text(u.titel)
+                            if let e = auftrag.schritt(u.id), let am = e.erledigtAm {
+                                Text("\(e.anzeigeName) · \(am.kurz)")
+                                    .font(.caption)
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                    }
+                    .toggleStyle(.checkbox)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Container-Nummern, die in mehreren Aufträgen stehen (wird von der Liste gesetzt)
+
+private struct DoppelteNummernKey: EnvironmentKey {
+    static let defaultValue: Set<String> = []
+}
+
+extension EnvironmentValues {
+    var doppelteNummern: Set<String> {
+        get { self[DoppelteNummernKey.self] }
+        set { self[DoppelteNummernKey.self] = newValue }
+    }
+}
+
+// MARK: - BC, Container-Nummer und Containertyp schnell eintragen (Liste und Kopf)
 
 /// Nummer eintippen → der passende Schritt wird nach kurzer Pause automatisch abgehakt
 struct SchnellNummern: View {
     @Bindable var auftrag: Auftrag
+    /// kompakt = ohne Beschriftung (in der Zeilenansicht mit Spaltenkopf)
+    var kompakt = false
+    @Environment(\.doppelteNummern) private var doppelte
     @State private var ersterLauf = true
 
+    private var mitContainer: Bool { auftrag.transportart == .seeFCL || auftrag.transportart == .kombiniert }
+
+    private var doppelt: Bool {
+        let k = ContainerNummer.bereinigt(auftrag.containerNummer)
+        return !k.isEmpty && doppelte.contains(k)
+    }
+
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             if auftrag.transportart != .lkw {
-                feld("BC", "", $auftrag.bookingNummer, rot: auftrag.bcFehlt)
+                feld("BC", $auftrag.bookingNummer, rot: auftrag.bcFehlt)
             }
-            if auftrag.transportart == .seeFCL || auftrag.transportart == .kombiniert {
-                feld("Container", "", $auftrag.containerNummer, rot: false)
+            if mitContainer {
+                feld("Container", $auftrag.containerNummer, rot: false)
+                ContainerPruefung(nummer: auftrag.containerNummer)
+                if doppelt {
+                    Image(systemName: "exclamationmark.2")
+                        .foregroundStyle(.orange)
+                        .help("Diese Container-Nummer steht noch in einem anderen Auftrag")
+                }
+                ContainertypMenue(auftrag: auftrag)
             }
         }
         .task(id: auftrag.bookingNummer + "|" + auftrag.containerNummer) {
@@ -570,23 +638,66 @@ struct SchnellNummern: View {
                 return
             }
             try? await Task.sleep(for: .seconds(1.5))
-            if !Task.isCancelled { auftrag.automatischeSchritte() }
+            if !Task.isCancelled { uebernehmen() }
         }
     }
 
-    private func feld(_ titel: String, _ platzhalter: String, _ wert: Binding<String>, rot: Bool) -> some View {
+    private func uebernehmen() {
+        // Container-Nummer einheitlich: Großbuchstaben, ohne Leerzeichen
+        let sauber = ContainerNummer.bereinigt(auftrag.containerNummer)
+        if sauber != auftrag.containerNummer { auftrag.containerNummer = sauber }
+        auftrag.automatischeSchritte()
+    }
+
+    private func feld(_ titel: String, _ wert: Binding<String>, rot: Bool) -> some View {
         HStack(spacing: 4) {
-            Text(titel)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(rot ? Color.red : Color.secondary)
-            TextField(platzhalter, text: wert)
+            if !kompakt {
+                Text(titel)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(rot ? Color.red : Color.secondary)
+            }
+            TextField(kompakt ? titel : "", text: wert)
                 .textFieldStyle(.roundedBorder)
                 .font(.callout.monospaced())
-                .frame(minWidth: 110, maxWidth: 170)
-                .onSubmit { auftrag.automatischeSchritte() }
-            if titel == "Container" {
-                ContainerPruefung(nummer: wert.wrappedValue)
-            }
+                .frame(minWidth: 100, maxWidth: 160)
+                .overlay(RoundedRectangle(cornerRadius: 5).stroke(rot ? Color.red : Color.clear, lineWidth: 1.5))
+                .onSubmit(uebernehmen)
         }
+    }
+}
+
+/// Containertyp und Anzahl als kleines Menü, z. B. „2×40HQ“
+struct ContainertypMenue: View {
+    @Bindable var auftrag: Auftrag
+
+    private var beschriftung: String {
+        let k = auftrag.containertyp.isEmpty
+            ? "Typ"
+            : (Auftrag.klammerKuerzel(auftrag.containertyp) ?? auftrag.containertyp)
+        return auftrag.containerAnzahl > 1 ? "\(auftrag.containerAnzahl)×\(k)" : k
+    }
+
+    var body: some View {
+        Menu {
+            Picker("Containertyp", selection: $auftrag.containertyp) {
+                Text("– kein Typ –").tag("")
+                ForEach(Containertypen.alle, id: \.self) { t in
+                    Text(t).tag(t)
+                }
+            }
+            .pickerStyle(.inline)
+            Picker("Anzahl", selection: $auftrag.containerAnzahl) {
+                ForEach(1...10, id: \.self) { n in
+                    Text("\(n) Container").tag(n)
+                }
+            }
+            .pickerStyle(.menu)
+        } label: {
+            Text(beschriftung)
+                .font(.callout.monospaced())
+                .foregroundStyle(auftrag.containertyp.isEmpty ? Color.secondary : Color.primary)
+        }
+        .fixedSize()
+        .help("Containertyp und Anzahl")
     }
 }
