@@ -430,7 +430,11 @@ enum AuftragsImport {
             let partner: Partner
             var istNeu = false
             // Jeder sevDesk-Kunde bleibt ein eigener Kunde: ein schon zugeordneter Partner wird nicht noch einmal genommen
-            if let p = nachName[schluessel(e.name)], !vergeben.contains(ObjectIdentifier(p)) {
+            if e.kundennummer > 0, let p = nachNummer[e.kundennummer], !vergeben.contains(ObjectIdentifier(p)),
+               schluessel(p.name) == schluessel(e.name) || (!kern.isEmpty && kernSchluessel(p.name) == kern) {
+                // gleiche Nummer und gleicher Name: derselbe Kunde (z. B. beim erneuten Import)
+                partner = p
+            } else if let p = nachName[schluessel(e.name)], !vergeben.contains(ObjectIdentifier(p)) {
                 partner = p
             } else if !kern.isEmpty, let p = nachKern[kern], !vergeben.contains(ObjectIdentifier(p)) {
                 // gleiche Firma, bisher ohne Rechtsform geschrieben → Name wie in sevDesk
