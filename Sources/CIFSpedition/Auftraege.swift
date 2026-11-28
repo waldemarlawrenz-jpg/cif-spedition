@@ -49,8 +49,7 @@ struct AuftragListe: View {
                         AuftragZeile(auftrag: a)
                             .tag(a.persistentModelID)
                             .contextMenu {
-                                Button("Ordner im Finder öffnen") { AuftragsOrdner.oeffnen(a) }
-                                    .disabled(a.ordnerPfad.isEmpty)
+                                StatusMenue(auftrag: a)
                                 Divider()
                                 Button("Löschen …", role: .destructive) { loeschKandidat = a }
                             }
@@ -248,11 +247,12 @@ struct AuftragDetail: View {
 
     var body: some View {
         Form {
-            allgemein
+            AuftragKopf(auftrag: auftrag)
+            ware
             BearbeitungSection(auftrag: auftrag)
             beteiligte
             route
-            ware
+            allgemein
             packstueckeSection
             kalkulation
             dokumente
@@ -267,6 +267,10 @@ struct AuftragDetail: View {
         .navigationTitle(auftrag.nummer)
         .navigationSubtitle(auftrag.kunde?.name ?? "")
         .onAppear { ordnerInhalt = AuftragsOrdner.inhalt(auftrag) }
+        // Buchungsnummer / Z-Nummer eingetragen → passender Schritt abgehakt, Status springt mit
+        .onChange(of: auftrag.bookingNummer) { auftrag.automatischeSchritte() }
+        .onChange(of: auftrag.zNummer) { auftrag.automatischeSchritte() }
+        .onChange(of: auftrag.transportart) { auftrag.automatischeSchritte() }
         .onDisappear {
             // Ordner erst beim Verlassen umbenennen (nicht bei jedem Tastendruck)
             if !auftrag.ordnerPfad.isEmpty {
@@ -288,16 +292,12 @@ struct AuftragDetail: View {
                 Text(auftrag.nummer).monospacedDigit().textSelection(.enabled)
             }
             DatePicker("Auftragsdatum", selection: $auftrag.datum, displayedComponents: .date)
-            Picker("Status", selection: $auftrag.status) {
-                ForEach(AuftragStatus.allCases) { Text($0.rawValue).tag($0) }
-            }
             Picker("Transportart", selection: $auftrag.transportart) {
                 ForEach(Transportart.allCases) { Text($0.rawValue).tag($0) }
             }
             Picker("Incoterm", selection: $auftrag.incoterm) {
                 ForEach(Vorlagen.incoterms, id: \.self) { Text($0).tag($0) }
             }
-            TextField("Auftragsnummer des Kunden", text: $auftrag.kundenReferenz)
         }
     }
 
@@ -337,14 +337,19 @@ struct AuftragDetail: View {
     }
 
     private var ware: some View {
-        Section("Ware & Referenzen") {
-            TextField("Warenbeschreibung", text: $auftrag.warenbeschreibung, axis: .vertical)
-                .lineLimit(1...4)
-            Toggle("Gefahrgut", isOn: $auftrag.gefahrgut)
+        Section {
             TextField("BC / Booking-Nummer (Reederei)", text: $auftrag.bookingNummer)
             TextField("Z-Nummer (Zoll)", text: $auftrag.zNummer)
             TextField("Container-Nummer", text: $auftrag.containerNummer)
             TextField("B/L- bzw. AWB-Nummer", text: $auftrag.blNummer)
+            TextField("Auftragsnummer des Kunden", text: $auftrag.kundenReferenz)
+            TextField("Warenbeschreibung", text: $auftrag.warenbeschreibung, axis: .vertical)
+                .lineLimit(1...4)
+            Toggle("Gefahrgut", isOn: $auftrag.gefahrgut)
+        } header: {
+            Text("Referenzen & Ware")
+        } footer: {
+            Text("Buchungsnummer eingetragen → „Bei Reederei gebucht“ wird abgehakt und der Status springt auf „Gebucht“. Z-Nummer eingetragen → „Zoll erledigt“.")
         }
     }
 
