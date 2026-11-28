@@ -459,20 +459,29 @@ struct AuftragZeile: View {
     let auftrag: Auftrag
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            HStack {
+            HStack(spacing: 6) {
+                if auftrag.bcFehlt {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                }
                 Text(auftrag.nummer).font(.headline).monospacedDigit()
-                Spacer()
+                Text(auftrag.kunde?.name ?? "Kein Kunde")
+                    .font(.headline)
+                    .foregroundStyle(auftrag.kunde == nil ? Color.secondary : Color.primary)
+                    .lineLimit(1)
+                if !auftrag.reedereiKurz.isEmpty {
+                    Text(auftrag.reedereiKurz)
+                        .font(.headline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
                 StatusBadge(text: auftrag.status.rawValue, farbe: auftrag.status.farbe)
             }
-            Text(auftrag.kunde?.name ?? "Kein Kunde")
-                .foregroundStyle(auftrag.kunde == nil ? Color.secondary : Color.primary)
-            HStack {
-                Label(auftrag.transportart.rawValue, systemImage: "arrow.triangle.swap")
-                Text(auftrag.route)
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
+            Text(auftrag.kurzzeile.isEmpty ? auftrag.route : auftrag.kurzzeile)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .help("Ladeort / Bestimmungshafen / Container / Abgangshafen mit Terminal")
             if auftrag.status.istOffen {
                 SchrittKurzinfo(auftrag: auftrag)
             }
