@@ -48,7 +48,7 @@ struct RechnungListe: View {
                         StatusBadge(text: "Bezahlt", farbe: .green)
                     } else {
                         StatusBadge(text: r.ueberfaellig ? "Überfällig" : "fällig \(r.faelligAm.deutsch)",
-                                    farbe: r.ueberfaellig ? .red : .orange)
+                                    farbe: r.ueberfaellig ? .red : .blue)
                     }
                 }
                 .font(.caption)

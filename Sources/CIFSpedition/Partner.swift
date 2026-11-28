@@ -212,7 +212,7 @@ struct PartnerDetail: View {
                         Text(a.route).foregroundStyle(.secondary)
                         Spacer()
                         Text(a.summeVerkauf.euro).monospacedDigit()
-                        StatusBadge(text: a.status.rawValue, farbe: a.status.farbe)
+                        StatusBadge(text: a.statusText, farbe: a.status.farbe)
                     }
                 }
             }

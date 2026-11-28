@@ -8,9 +8,12 @@ struct AuftragListe: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \Auftrag.nummer, order: .reverse) private var auftraege: [Auftrag]
     @Binding var auswahl: PersistentIdentifier?
+    /// Auftrag aus der Menüleiste oder der Schnellsuche (Neuer Auftrag, Import, Auftrag zeigen)
+    @Binding var befehl: ListenBefehl?
 
     @State private var suche = ""
-    @State private var statusFilter: AuftragStatus?
+    /// Archivierte und stornierte Aufträge mit anzeigen
+    @AppStorage("archivZeigen") private var archivZeigen = false
     @AppStorage("auftragGruppierung") private var gruppierungRaw = Gruppierung.kw.rawValue
     @State private var stichtag = Date()
     @State private var kachel: Kachelfilter?
@@ -25,8 +28,12 @@ struct AuftragListe: View {
     @State private var kopierVorlage: Auftrag?
     @State private var kopierAnzahl = 1
     @Query(sort: \Partner.name) private var partner: [Partner]
-    /// "zeilen" = eine Zeile je Auftrag über die ganze Breite, "karten" = Karten mit zwei Zeilen
+    /// "zeilen" = eine Zeile je Auftrag über die ganze Breite, "karten" = Karten mit zwei Zeilen,
+    /// "woche" = Wochenplan mit den Tagen als Spalten
     @AppStorage("auftragAnsicht") private var ansichtRaw = "zeilen"
+
+    /// Wochenplan statt Liste (bei einer Suche immer die Liste mit allen Treffern)
+    private var alsWoche: Bool { ansichtRaw == "woche" && suche.isEmpty }
 
     enum Kachelfilter { case bc, bl, trucker, rechnung }
 
@@ -37,7 +44,10 @@ struct AuftragListe: View {
         let auftraege: [Auftrag]
     }
 
-    private var gruppierung: Gruppierung { Gruppierung(rawValue: gruppierungRaw) ?? .kw }
+    /// Im Wochenplan immer nach Kalenderwoche
+    private var gruppierung: Gruppierung {
+        ansichtRaw == "woche" ? .kw : (Gruppierung(rawValue: gruppierungRaw) ?? .kw)
+    }
     private var kal: Calendar { Zeitraeume.kalender }
 
     // MARK: Daten
@@ -49,17 +59,13 @@ struct AuftragListe: View {
         case .monat: kal.dateInterval(of: .month, for: stichtag)
         case .keine: nil
         }
+        // Die Suche findet alles: jeden Zeitraum, auch Archiv und Storno
+        if !suche.isEmpty {
+            return auftraege.filter { $0.suchtext.localizedCaseInsensitiveContains(suche) }
+        }
         return auftraege.filter { a in
-            let passtZeit = !suche.isEmpty || intervall?.contains(a.abholdatum) ?? true
-            return passtZeit
-                && (statusFilter == nil || a.status == statusFilter)
-                && (suche.isEmpty || [a.nummer, a.kunde?.name ?? "", a.abholort, a.zielort, a.kundenReferenz,
-                                      a.blNummer, a.containerNummer, a.bookingNummer, a.zNummer, a.trucker?.name ?? "",
-                                      a.trucker2?.name ?? "", a.schiff, a.containertyp, a.frachtfuehrer?.name ?? "",
-                                      a.ladestelle?.name ?? "", a.abgangshafen, a.agent?.name ?? "", a.agentReferenz,
-                                      (a.kunde?.kundennummer ?? 0) > 0 ? String(a.kunde?.kundennummer ?? 0) : ""]
-                    .joined(separator: " ")
-                    .localizedCaseInsensitiveContains(suche))
+            (intervall?.contains(a.abholdatum) ?? true)
+                && (archivZeigen || (a.status != .archiviert && a.status != .storniert))
         }
     }
 
@@ -142,6 +148,10 @@ struct AuftragListe: View {
             kopfzeile
             kennzahlen(basis)
             if markiert.count > 1 { sammelLeiste }
+            if !suche.isEmpty { suchHinweis }
+            if alsWoche {
+                wochenplan(basis)
+            } else {
             GeometryReader { geo in
             let zeilen = ansichtRaw == "zeilen"
             // Zeilen: je nach Breite mehr oder weniger Spalten (3 = alle)
@@ -150,7 +160,7 @@ struct AuftragListe: View {
                 if zeilen {
                     Section {
                     } header: {
-                        TabellenKopf(stufe: stufe)
+                        TabellenKopf(stufe: stufe, mitDatum: mitDatum)
                     }
                 }
                 ForEach(gruppenListe) { g in
@@ -201,7 +211,10 @@ struct AuftragListe: View {
                 else if liste.count > 1 { sammelLoeschen = true }
             }
             }
+            }
         }
+        .onAppear { befehlAusfuehren() }
+        .onChange(of: befehl) { befehlAusfuehren() }
         .onChange(of: markiert) {
             // ein Auftrag markiert → rechts anzeigen, mehrere → Sammelaktionen
             if markiert.count == 1 { auswahl = markiert.first }
@@ -230,29 +243,10 @@ struct AuftragListe: View {
         .navigationTitle("Aufträge")
         .toolbar {
             ToolbarItem {
-                Picker("Status", selection: $statusFilter) {
-                    Text("Alle Status").tag(nil as AuftragStatus?)
-                    Divider()
-                    ForEach(AuftragStatus.allCases) { s in
-                        Text(s.rawValue).tag(s as AuftragStatus?)
-                    }
+                Toggle(isOn: $archivZeigen) {
+                    Label("Archiv", systemImage: "archivebox")
                 }
-                .pickerStyle(.menu)
-            }
-            ToolbarItem {
-                Button(action: importieren) {
-                    Label("Bestehende Aufträge importieren", systemImage: "square.and.arrow.down.on.square")
-                }
-                .help("Bestehende Auftragsordner einlesen")
-            }
-            ToolbarItem {
-                Button {
-                    neuAnlegen = true
-                } label: {
-                    Label("Neuer Auftrag", systemImage: "plus")
-                }
-                .keyboardShortcut("n", modifiers: .command)
-                .help("Neuer Auftrag (⌘N)")
+                .help("Archivierte und stornierte Aufträge mit anzeigen")
             }
         }
         .confirmationDialog(
@@ -265,7 +259,7 @@ struct AuftragListe: View {
                 context.delete(a)
                 try? context.save()
             }
-            .keyboardShortcut(.defaultAction)
+            Button("Abbrechen", role: .cancel) { loeschKandidat = nil }
         } message: { _ in
             Text("Packstücke und Kalkulation werden mitgelöscht. Rechnungen und der Auftragsordner bleiben erhalten.")
         }
@@ -276,7 +270,7 @@ struct AuftragListe: View {
                 auswahl = nil
                 try? context.save()
             }
-            .keyboardShortcut(.defaultAction)
+            Button("Abbrechen", role: .cancel) { }
         } message: {
             Text("Packstücke und Kalkulation werden mitgelöscht. Rechnungen und die Auftragsordner bleiben erhalten.")
         }
@@ -286,6 +280,40 @@ struct AuftragListe: View {
             Text(meldung ?? "")
         }
         }
+    }
+
+    // MARK: Befehle aus Menüleiste und Schnellsuche
+
+    private func befehlAusfuehren() {
+        guard let b = befehl else { return }
+        befehl = nil
+        switch b {
+        case .neu:
+            neuAnlegen = true
+        case .importieren:
+            // erst nach dem Neuzeichnen, weil der Import mit einer Rückfrage beginnt
+            DispatchQueue.main.async { importieren() }
+        case .zeigen(let id, let datum):
+            suche = ""
+            kachel = nil
+            stichtag = datum
+            auswahl = id
+            scrollZiel = id
+        }
+    }
+
+    private func wochenplan(_ basis: [Auftrag]) -> some View {
+        WochenplanView(auftraege: basis.filter { passt($0, kachel) && $0.status != .storniert },
+                       woche: stichtag, auswahl: $auswahl)
+    }
+
+    private var suchHinweis: some View {
+        Label("Suche in allen Zeiträumen, auch im Archiv", systemImage: "magnifyingglass")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 18)
+            .padding(.bottom, 6)
     }
 
     // MARK: Mehrere Aufträge auf einmal
@@ -374,14 +402,26 @@ struct AuftragListe: View {
 
     private var kopfzeile: some View {
         HStack(spacing: 10) {
-            Picker("Ansicht", selection: $gruppierungRaw) {
-                Text("Alle").tag(Gruppierung.keine.rawValue)
-                Text("Monat").tag(Gruppierung.monat.rawValue)
-                Text("KW").tag(Gruppierung.kw.rawValue)
+            Picker("Darstellung", selection: $ansichtRaw) {
+                Label("Zeilen", systemImage: "list.bullet").tag("zeilen")
+                Label("Karten", systemImage: "rectangle.grid.1x2").tag("karten")
+                Label("Wochenplan", systemImage: "calendar").tag("woche")
             }
             .pickerStyle(.segmented)
             .labelsHidden()
             .fixedSize()
+            .help("Zeilen: ein Auftrag je Zeile · Karten: zwei Zeilen je Auftrag · Wochenplan: die Tage als Spalten")
+            if ansichtRaw != "woche" {
+                Picker("Zeitraum", selection: $gruppierungRaw) {
+                    Text("Je Woche").tag(Gruppierung.kw.rawValue)
+                    Text("Je Monat").tag(Gruppierung.monat.rawValue)
+                    Text("Alle Aufträge").tag(Gruppierung.keine.rawValue)
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .fixedSize()
+                .help("Welchen Zeitraum die Liste zeigt")
+            }
             if gruppierung != .keine {
                 Button { blaettern(-1) } label: { Image(systemName: "chevron.left") }
                     .help("Zurück")
@@ -395,26 +435,16 @@ struct AuftragListe: View {
                 }
             }
             Spacer()
-            VStack(alignment: .trailing, spacing: 8) {
-                Picker("Darstellung", selection: $ansichtRaw) {
-                    Label("Zeilen", systemImage: "list.bullet").tag("zeilen")
-                    Label("Karten", systemImage: "rectangle.grid.1x2").tag("karten")
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                .help("Zeilen: ein Auftrag je Zeile über die ganze Breite · Karten: zwei Zeilen je Auftrag")
-                Button {
-                    neuAnlegen = true
-                } label: {
-                    Label("Auftrag anlegen", systemImage: "plus.circle.fill")
-                        .font(.headline)
-                        .padding(.horizontal, 6)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .help("Neuen Auftrag anlegen (⌘N)")
+            Button {
+                neuAnlegen = true
+            } label: {
+                Label("Neuer Auftrag", systemImage: "plus.circle.fill")
+                    .font(.headline)
+                    .padding(.horizontal, 6)
             }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .help("Neuen Auftrag anlegen (⌘N)")
         }
         .padding(.horizontal, 16)
         .padding(.top, 12)
@@ -424,17 +454,17 @@ struct AuftragListe: View {
     private func kennzahlen(_ basis: [Auftrag]) -> some View {
         let heute = basis.filter { Calendar.current.isDateInToday($0.abholdatum) }.count
         return LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], spacing: 8) {
-            KennzahlKachel(titel: "Verladungen", wert: basis.count,
+            KennzahlKachel(titel: "Alle Verladungen", wert: basis.count,
                            hinweis: gruppierung == .kw && heute > 0 ? "\(heute) heute" : "",
                            farbe: .blue, aktiv: kachel == nil) { kachel = nil }
-            KennzahlKachel(titel: "BC fehlt", wert: basis.filter { passt($0, .bc) }.count,
+            KennzahlKachel(titel: "Buchungsnr. (BC) fehlt", wert: basis.filter { passt($0, .bc) }.count,
                            hinweis: "", farbe: .red, aktiv: kachel == .bc) { kachel = kachel == .bc ? nil : .bc }
             KennzahlKachel(titel: "BL noch offen", wert: basis.filter { passt($0, .bl) }.count,
-                           hinweis: "", farbe: .orange, aktiv: kachel == .bl) { kachel = kachel == .bl ? nil : .bl }
+                           hinweis: "", farbe: .teal, aktiv: kachel == .bl) { kachel = kachel == .bl ? nil : .bl }
             KennzahlKachel(titel: "Trucker nicht gebucht", wert: basis.filter { passt($0, .trucker) }.count,
-                           hinweis: "", farbe: .purple, aktiv: kachel == .trucker) { kachel = kachel == .trucker ? nil : .trucker }
+                           hinweis: "", farbe: .blue, aktiv: kachel == .trucker) { kachel = kachel == .trucker ? nil : .trucker }
             KennzahlKachel(titel: "Rechnung offen", wert: basis.filter { passt($0, .rechnung) }.count,
-                           hinweis: "", farbe: .green, aktiv: kachel == .rechnung) { kachel = kachel == .rechnung ? nil : .rechnung }
+                           hinweis: "", farbe: .indigo, aktiv: kachel == .rechnung) { kachel = kachel == .rechnung ? nil : .rechnung }
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 10)
@@ -591,24 +621,26 @@ private enum Spalte {
     static let naechster: CGFloat = 220
 }
 
-/// Spaltenkopf der Zeilenansicht. Stufe 3: alle Spalten, 2: ohne Ladung/Ziel, 1: ohne „Als Nächstes“
+/// Spaltenkopf der Zeilenansicht. Stufe 3: alle Spalten, 2: ohne Ladung/Ziel,
+/// 1 (schmal, z. B. mit geöffnetem Auftrag): ohne BC/Container – „Als Nächstes“ bleibt immer sichtbar
 struct TabellenKopf: View {
     var stufe = 3
+    var mitDatum = true
 
     var body: some View {
         HStack(spacing: 12) {
             t("Auftrag", Spalte.nr)
             if stufe >= 3 {
                 t("Kunde", Spalte.kunde)
-                Text("Ladung / Ziel / Typ / Terminal")
+                Text(mitDatum ? "Ladedatum · Ladeort / Ziel / Container / Terminal" : "Ladeort / Ziel / Container / Terminal")
                     .frame(minWidth: Spalte.route, maxWidth: .infinity, alignment: .leading)
             } else {
                 Text("Kunde").frame(minWidth: 80, maxWidth: .infinity, alignment: .leading)
             }
-            t("BC · Container", Spalte.nummern)
             if stufe >= 2 {
-                t("Als Nächstes", Spalte.naechster)
+                t("Buchungsnr. (BC) · Container", Spalte.nummern)
             }
+            t("Als Nächstes", Spalte.naechster)
         }
         .font(.caption.weight(.semibold))
         .foregroundStyle(.secondary)
@@ -641,17 +673,17 @@ struct AuftragTabellenZeile: View {
                     .frame(minWidth: 80, maxWidth: .infinity, alignment: .leading)
                     .help(mitDatum ? auftrag.kurzzeile : auftrag.kurzzeileOhneDatum)
             }
-            SchnellNummern(auftrag: auftrag, kompakt: true)
-                .frame(width: Spalte.nummern, alignment: .leading)
             if stufe >= 2 {
-                naechster
+                SchnellNummern(auftrag: auftrag, kompakt: true)
+                    .frame(width: Spalte.nummern, alignment: .leading)
             }
+            naechster
         }
         .padding(.vertical, 2)
         .padding(.horizontal, 4)
         .background(auftrag.bcFehlt ? Color.red.opacity(0.10) : Color.clear,
                     in: RoundedRectangle(cornerRadius: 6))
-        .help(auftrag.bcFehlt ? "BC von der Reederei fehlt noch" : "")
+        .help(auftrag.bcFehlt ? "Die Buchungsnummer (BC) der Reederei fehlt noch" : "")
     }
 
     private var nummer: some View {
@@ -668,7 +700,7 @@ struct AuftragTabellenZeile: View {
     /// Kunde und dahinter die Auftragsnummer des Kunden
     private var kundeMitRef: some View {
         HStack(spacing: 6) {
-            Text(auftrag.kunde?.name ?? "–").lineLimit(1)
+            Text(auftrag.kunde?.name ?? "Kein Kunde").lineLimit(1)
             if !auftrag.kundenReferenz.isEmpty {
                 Text(auftrag.kundenReferenz)
                     .font(.callout.monospaced())
@@ -680,20 +712,21 @@ struct AuftragTabellenZeile: View {
     }
 
     private var naechster: some View {
-        let k = auftrag.naechsteKategorie
+        let offen = auftrag.status.istOffen
+        let farbe = offen ? auftrag.naechsteFarbe : auftrag.status.farbe
         return HStack(spacing: 6) {
             EntwurfSymbole(auftrag: auftrag)
             Text("\(auftrag.erledigteSchritte)/\(auftrag.ablauf.count)")
                 .font(.caption)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
-            Text(auftrag.status.istOffen ? auftrag.naechsterText : auftrag.status.rawValue)
+            Text(offen ? auftrag.naechsterText : auftrag.statusText)
                 .font(.caption.weight(.semibold))
                 .lineLimit(1)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background((auftrag.status.istOffen ? k.farbe : auftrag.status.farbe).opacity(0.15), in: Capsule())
-                .foregroundStyle(auftrag.status.istOffen ? k.farbe : auftrag.status.farbe)
+                .background(farbe.opacity(0.15), in: Capsule())
+                .foregroundStyle(farbe)
             Spacer(minLength: 0)
         }
         .frame(width: Spalte.naechster, alignment: .leading)
@@ -762,7 +795,7 @@ struct AuftragZeile: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 4)
-                StatusBadge(text: auftrag.status.rawValue, farbe: auftrag.status.farbe)
+                StatusBadge(text: auftrag.statusText, farbe: auftrag.status.farbe)
             }
             Text(mitDatum ? auftrag.kurzzeile : auftrag.kurzzeileOhneDatum)
                 .font(.callout)
@@ -986,11 +1019,11 @@ struct AuftragDetail: View {
                     Label("Ladeliste", systemImage: "list.bullet.rectangle")
                 }
                 Spacer()
-                Button(action: rechnungErstellen) {
-                    Label("Rechnung erstellen", systemImage: "eurosign.circle")
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(auftrag.summeVerkauf == 0 || auftrag.kunde == nil)
+            }
+            if auftrag.rechnungenSortiert.isEmpty {
+                Text("Die Rechnung erstellst du oben im Ablauf beim Schritt „Abgerechnet“.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
             }
             ForEach(auftrag.rechnungenSortiert) { r in
                 HStack {
@@ -1003,7 +1036,7 @@ struct AuftragDetail: View {
                         StatusBadge(text: "Storniert", farbe: .red)
                     } else {
                         StatusBadge(text: r.bezahlt ? "Bezahlt" : (r.ueberfaellig ? "Überfällig" : "Offen"),
-                                    farbe: r.bezahlt ? .green : (r.ueberfaellig ? .red : .orange))
+                                    farbe: r.bezahlt ? .green : (r.ueberfaellig ? .red : .blue))
                     }
                     Button("PDF") {
                         PDFExport.speichern(RechnungDokument(rechnung: r, firma: .aktuell),

@@ -128,7 +128,7 @@ struct EinstellungenView: View {
                 } header: {
                     Text("Team")
                 } footer: {
-                    Text("Diese Namen stehen im Auftrag unter „Bearbeitungsstand → Ich bin“ zur Auswahl.")
+                    Text("Diese Namen stehen unten links bei „Wer arbeitet an diesem Mac?“ und im Auftrag bei „Erledigt von“ zur Auswahl.")
                 }
             }
             .formStyle(.grouped)

@@ -27,26 +27,27 @@ struct StatusMenue: View {
 }
 
 // MARK: - Wochenplan: Tage als Spalten, Aufträge als Karten am Ladetag
+//
+// Eine Darstellung der Auftragsliste (Zeilen · Karten · Woche). Woche, Filter und Suche
+// kommen von dort – hier werden nur die Aufträge der Woche auf die Tage verteilt.
 
 struct WochenplanView: View {
-    @Query(sort: \Auftrag.abholdatum) private var auftraege: [Auftrag]
+    /// Aufträge der Woche (schon gefiltert)
+    let auftraege: [Auftrag]
+    /// Irgendein Tag der gezeigten Woche
+    let woche: Date
     @Binding var auswahl: PersistentIdentifier?
-    @State private var wochenOffset = 0
-    @State private var filter: SchrittKategorie?
 
     private var kalender: Calendar { Zeitraeume.kalender }
 
     private var wochenBeginn: Date {
-        let diese = kalender.dateInterval(of: .weekOfYear, for: Date())?.start ?? Date()
-        return kalender.date(byAdding: .weekOfYear, value: wochenOffset, to: diese) ?? diese
+        kalender.dateInterval(of: .weekOfYear, for: woche)?.start ?? woche
     }
 
     private func liste(am tag: Date) -> [Auftrag] {
-        auftraege.filter { a in
-            kalender.isDate(a.abholdatum, inSameDayAs: tag)
-                && a.status != .storniert
-                && (filter == nil || (a.status.istOffen && a.naechsteKategorie == filter))
-        }
+        auftraege
+            .filter { kalender.isDate($0.abholdatum, inSameDayAs: tag) }
+            .sorted { $0.nummer < $1.nummer }
     }
 
     /// Mo–Fr immer, Sa/So nur wenn dort etwas geladen wird
@@ -58,47 +59,16 @@ struct WochenplanView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Button { wochenOffset -= 1 } label: { Image(systemName: "chevron.left") }
-                    .help("Vorherige Woche")
-                Text(Zeitraeume.zeitraum(fuer: wochenBeginn, nach: .kw).titel)
-                    .font(.headline)
-                    .lineLimit(1)
-                Button { wochenOffset += 1 } label: { Image(systemName: "chevron.right") }
-                    .help("Nächste Woche")
-                if wochenOffset != 0 {
-                    Button("Heute") { wochenOffset = 0 }
+        ScrollView(.horizontal) {
+            HStack(alignment: .top, spacing: 10) {
+                ForEach(tage, id: \.self) { tag in
+                    TagesSpalte(tag: tag, auftraege: liste(am: tag), auswahl: $auswahl)
                 }
-                Spacer(minLength: 12)
-                Picker("Wartet auf", selection: $filter) {
-                    Text("Alle").tag(nil as SchrittKategorie?)
-                    ForEach(SchrittKategorie.filterbar) { k in
-                        Text(k.kurz).tag(k as SchrittKategorie?)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                .help("Nur Aufträge zeigen, die auf diesen Schritt warten")
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-
-            Divider()
-
-            ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 10) {
-                    ForEach(tage, id: \.self) { tag in
-                        TagesSpalte(tag: tag, auftraege: liste(am: tag), auswahl: $auswahl)
-                    }
-                }
-                .padding(10)
-            }
-            .frame(maxHeight: .infinity, alignment: .top)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 10)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .navigationTitle("Wochenplan")
     }
 }
 
@@ -156,7 +126,7 @@ struct PlanKarte: View {
     let gewaehlt: Bool
 
     var body: some View {
-        let k = auftrag.naechsteKategorie
+        let farbe = auftrag.naechsteFarbe
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline) {
                 Text(auftrag.kunde?.name ?? "Kein Kunde")
@@ -165,6 +135,7 @@ struct PlanKarte: View {
                 Spacer(minLength: 4)
                 if auftrag.bcFehlt {
                     Text("BC fehlt")
+                        .help("Die Buchungsnummer (BC) der Reederei fehlt noch")
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 5)
@@ -182,7 +153,7 @@ struct PlanKarte: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             HStack(spacing: 5) {
-                Circle().fill(k.farbe).frame(width: 7, height: 7)
+                Circle().fill(farbe).frame(width: 7, height: 7)
                 Text(auftrag.naechsterText)
                     .font(.caption)
                     .lineLimit(1)
@@ -194,7 +165,7 @@ struct PlanKarte: View {
         .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
         .overlay(alignment: .leading) {
             UnevenRoundedRectangle(topLeadingRadius: 8, bottomLeadingRadius: 8)
-                .fill(k.farbe)
+                .fill(farbe)
                 .frame(width: 3)
         }
         .overlay {
