@@ -12,6 +12,7 @@ enum PartnerRolle: String, CaseIterable, Identifiable, Codable {
     case ladestelle = "Ladestelle"
     case leerdepot = "Leerdepot"
     case terminal = "Terminal"
+    case schiff = "Schiff"
     var id: Self { self }
 }
 
@@ -179,6 +180,9 @@ final class Auftrag {
     var containerNummer: String = ""
     /// Booking Confirmation der Reederei
     var bookingNummer: String = ""
+    /// Schiff und Reise (aus der Buchungsbestätigung)
+    var schiff: String = ""
+    var reise: String = ""
     /// Z-Nummer (Zoll)
     var zNummer: String = ""
     var notizen: String = ""
