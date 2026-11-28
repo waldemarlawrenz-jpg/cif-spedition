@@ -299,7 +299,8 @@ extension Auftrag {
             regel("reederei", bookingNummer, name)
             // Container-Nummer eingetragen → Container geladen
             if transportart == .seeFCL || transportart == .kombiniert {
-                regel("verladung", containerNummer, name)
+                // nur eine gültige Nummer (Prüfziffer stimmt) hakt automatisch ab
+                regel("verladung", ContainerNummer.istGueltig(containerNummer) ? containerNummer : "", name)
             }
             // Halblauf zählt erst, wenn beide Läufe vergeben sind
             regel("trucker", truckerKomplett ? truckerName : "", name)
