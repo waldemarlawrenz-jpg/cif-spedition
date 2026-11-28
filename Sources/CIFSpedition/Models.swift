@@ -288,6 +288,8 @@ struct MailEintrag: Codable, Hashable {
     var an: String
     var am: Date
     var von: String
+    /// Angehängte Dateien (z. B. Entwürfe zur Prüfung)
+    var dateien: [String]? = nil
 }
 
 // MARK: - Packstück
