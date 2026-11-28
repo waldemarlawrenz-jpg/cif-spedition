@@ -281,15 +281,17 @@ struct AblaufSection: View {
             }
             SchrittFelder(auftrag: auftrag, vorlage: v, rechnung: rechnung,
                           mailKunde: mailKunde, mailTrucker: mailTrucker)
-            HStack {
+            HStack(spacing: 8) {
+                Text("Erledigt von").foregroundStyle(.secondary)
                 Picker("Erledigt von", selection: $ich) {
                     Text("– wer bist du? –").tag("")
                     ForEach(team, id: \.self) { name in
                         Text(name).tag(name)
                     }
                 }
+                .labelsHidden()
                 .fixedSize()
-                Spacer()
+                Spacer(minLength: 8)
                 Button {
                     auftrag.ueberspringen(v.id, von: ich)
                 } label: {
@@ -368,6 +370,8 @@ struct SchrittKompakt: View {
                               mailKunde: mailKunde, mailTrucker: mailTrucker)
                     .padding(.leading, 30)
                 if erledigt {
+                    HStack(spacing: 8) {
+                    Text("Erledigt von").foregroundStyle(.secondary)
                     Picker("Erledigt von", selection: Binding(
                         get: { auftrag.schritt(vorlage.id)?.erledigtVon ?? "" },
                         set: { auftrag.setzeMitarbeiter(vorlage.id, $0) }
@@ -380,7 +384,9 @@ struct SchrittKompakt: View {
                             Text(name).tag(name)
                         }
                     }
+                    .labelsHidden()
                     .fixedSize()
+                    }
                     .padding(.leading, 30)
                 }
             }
