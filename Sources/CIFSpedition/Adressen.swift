@@ -299,6 +299,7 @@ struct KundenWahl: View {
     var body: some View {
         HStack(spacing: 6) {
             TextField("Nr.", text: $nummerText)
+                .labelsHidden()
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 64)
                 .monospacedDigit()
