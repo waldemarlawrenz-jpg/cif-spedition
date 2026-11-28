@@ -100,6 +100,7 @@ extension Notification.Name {
     static let cifImport = Notification.Name("cifImport")
     static let cifSchnellsuche = Notification.Name("cifSchnellsuche")
     static let cifKundenImport = Notification.Name("cifKundenImport")
+    static let cifLadestellenImport = Notification.Name("cifLadestellenImport")
 }
 
 struct ContentView: View {
@@ -179,6 +180,10 @@ struct ContentView: View {
             // erst nach dem Neuzeichnen, weil der Import mit der Dateiauswahl beginnt
             DispatchQueue.main.async { kundenImportieren() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .cifLadestellenImport)) { _ in
+            bereich = .partner
+            DispatchQueue.main.async { ladestellenImportieren() }
+        }
         .sheet(isPresented: $schnellsuche) {
             Schnellsuche { a in
                 bereich = .auftraege
@@ -250,6 +255,22 @@ struct ContentView: View {
         let alert = NSAlert()
         alert.messageText = "Kunden aus sevDesk"
         alert.informativeText = AuftragsImport.kundenImportieren(aus: datei, in: context)
+        alert.runModal()
+    }
+
+    /// Ladestellen, Leerdepots und Terminals aus einer CSV-Liste übernehmen (Menü „Ablage“)
+    private func ladestellenImportieren() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Importieren"
+        panel.message = "Die Liste mit Ladestellen wählen (CSV mit Art, Name, Straße, PLZ, Ort)."
+        panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Downloads")
+        guard panel.runModal() == .OK, let datei = panel.url else { return }
+        let alert = NSAlert()
+        alert.messageText = "Ladestellen importiert"
+        alert.informativeText = AuftragsImport.ladestellenImportieren(aus: datei, in: context)
         alert.runModal()
     }
 
