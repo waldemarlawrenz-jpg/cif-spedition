@@ -161,11 +161,10 @@ struct OrdnerEinstellungen: View {
                 Button("Ordner wählen …") {
                     if let url = AuftragsOrdner.basisWaehlen() { basis = url.path }
                 }
-                EinstellungsFeld(.ordnerUnterordner)
             } header: {
                 Text("Auftragsordner")
             } footer: {
-                Text("Struktur: Basisordner / Jahr / Monat / 202601001 – Abholort TT.MM.JJ. Wähle als Basisordner den gemeinsamen Ordner im iCloud-Laufwerk. In jedem Auftragsordner legt die App außerdem „Auftragsinfo.txt“ mit Kunde, BC, Z-Nummer, Container und Kundenauftragsnummer ab.")
+                Text("Struktur wie bisher bei CIF: Basisordner / 2026 / 11) November / 202611001 : Ort TT.MM.JJ mit den Unterordnern 1) Kunde : Ziel, 2) BC, 3) Z-Nummer, 4) Dokumente, 5) Container, 6) Auftragsnummer Kunde. Als Basisordner geht auch direkt der Jahresordner (z. B. „2026“). Die Unterordner werden automatisch umbenannt, sobald Kunde, BC, Z-Nummer, Container oder Kundenauftragsnummer eingetragen sind.")
             }
         }
         .formStyle(.grouped)
