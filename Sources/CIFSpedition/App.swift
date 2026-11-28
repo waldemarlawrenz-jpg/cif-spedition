@@ -64,6 +64,15 @@ struct CIFSpeditionApp: App {
             AuftragBefehle()
         }
 
+        // Ein Auftrag in einem eigenen Fenster (Doppelklick in der Liste) – die Liste dahinter bleibt, wie sie ist
+        WindowGroup("Auftrag", id: AuftragFenster.kennung, for: PersistentIdentifier.self) { $id in
+            AuftragFenster(id: id)
+                .environment(\.locale, deLocale)
+                .frame(minWidth: 480, minHeight: 520)
+        }
+        .modelContainer(container)
+        .defaultSize(width: 640, height: 860)
+
         Settings {
             EinstellungenView()
         }
@@ -113,6 +122,8 @@ struct ContentView: View {
     @State private var listenBefehl: ListenBefehl?
     @State private var schnellsuche = false
     @State private var werFragen = false
+    /// Einstellung „Bedienung“: Aufträge in einem eigenen Fenster statt rechts neben der Liste öffnen
+    @AppStorage(AuftragFenster.einstellung) private var imFenster = false
 
     /// Schritte aus vorhandenen Feldern ableiten (z. B. bei früher importierten Aufträgen)
     private func schritteNachziehen() {
@@ -261,7 +272,8 @@ struct ContentView: View {
                     .inspectorColumnWidth(min: 380, ideal: 480, max: 760)
             }
             .onChange(of: auftragID) {
-                if auftragID != nil { auftragZeigen = true }
+                // im Fenster-Modus bleibt die Liste über die ganze Breite stehen
+                if auftragID != nil && !imFenster { auftragZeigen = true }
             }
     }
 
@@ -271,7 +283,34 @@ struct ContentView: View {
             AuftragDetail(auftrag: a).id(id)
         } else {
             ContentUnavailableView("Kein Auftrag ausgewählt", systemImage: "shippingbox",
-                                   description: Text("Klicke auf einen Auftrag oder lege mit ⌘N einen neuen an."))
+                                   description: Text("Klicke auf einen Auftrag oder lege mit ⌘N einen neuen an. Ein Doppelklick öffnet den Auftrag in einem eigenen Fenster."))
+        }
+    }
+}
+
+// MARK: - Auftrag in einem eigenen Fenster
+
+struct AuftragFenster: View {
+    static let kennung = "auftrag"
+    /// Schlüssel der Einstellung „Aufträge in einem eigenen Fenster öffnen“
+    static let einstellung = "auftragImFenster"
+
+    @Environment(\.modelContext) private var context
+    let id: PersistentIdentifier?
+
+    private var auftrag: Auftrag? {
+        guard let id else { return nil }
+        if let a: Auftrag = context.registeredModel(for: id) { return a }
+        return context.model(for: id) as? Auftrag
+    }
+
+    var body: some View {
+        if let a = auftrag, !a.isDeleted {
+            AuftragDetail(auftrag: a)
+                .focusedSceneValue(\.aktuellerAuftrag, a)
+        } else {
+            ContentUnavailableView("Auftrag nicht mehr vorhanden", systemImage: "shippingbox",
+                                   description: Text("Dieses Fenster kannst du schließen."))
         }
     }
 }
