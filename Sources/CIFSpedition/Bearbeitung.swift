@@ -15,6 +15,12 @@ struct Arbeitsschritt: Codable, Hashable, Identifiable {
     var notiz: String = ""
     /// true = von der App gesetzt (z. B. weil eine Buchungsnummer eingetragen wurde)
     var automatisch: Bool?
+
+    /// Für die Anzeige: Haken aus der Übernahme der alten Aufträge oder von der App heißen "automatisch"
+    var anzeigeName: String {
+        if erledigtVon == "Import" || (erledigtVon.isEmpty && automatisch == true) { return "automatisch" }
+        return erledigtVon
+    }
 }
 
 /// Wofür ein Schritt steht – bestimmt die Farbe in Liste und Wochenplan
@@ -154,7 +160,24 @@ enum Team {
 // MARK: - Auftrag: Schritte
 
 extension Auftrag {
-    var ablauf: [SchrittVorlage] { Ablauf.vorlagen(fuer: transportart) }
+    /// Schritte passend zu Transportart, Export/Import und Truck/Zug
+    var ablauf: [SchrittVorlage] {
+        let import_ = richtung == .einfuhr
+        return Ablauf.vorlagen(fuer: transportart).map { (v: SchrittVorlage) -> SchrittVorlage in
+            switch v.id {
+            case "trucker" where transportart != .lkw:
+                let lauf = import_ ? "Nachlauf" : "Vorlauf"
+                return SchrittVorlage(id: v.id, titel: "\(lauf) gebucht (\(vorlaufZug ? "Zug" : "Truck"))",
+                                      symbol: vorlaufZug ? "tram" : "truck.box",
+                                      hinweis: v.hinweis, status: v.status)
+            case "zoll" where import_:
+                return SchrittVorlage(id: v.id, titel: "Zoll / Einfuhr erledigt", symbol: v.symbol,
+                                      hinweis: v.hinweis, status: v.status)
+            default:
+                return v
+            }
+        }
+    }
 
     func schritt(_ id: String) -> Arbeitsschritt? { schritte.first { $0.id == id } }
 
@@ -194,7 +217,35 @@ extension Auftrag {
             s.automatisch = nil
             if let notiz, !notiz.isEmpty { s.notiz = notiz }
         }
-        if erledigt { statusNachziehen() }
+        if erledigt {
+            statusNachziehen()
+        } else if let s = ablauf.first(where: { $0.id == id })?.status, s == status {
+            // Haken zurückgenommen → Status auf den letzten erledigten Schritt zurücksetzen
+            let r = Ablauf.statusReihenfolge
+            let ziel = ablauf.filter { istErledigt($0.id) }
+                .compactMap(\.status)
+                .compactMap { r.firstIndex(of: $0) }
+                .max() ?? 0
+            status = r[ziel]
+        }
+    }
+
+    /// Kurzer Inhalt eines Schritts für die einzeilige Anzeige
+    func zusammenfassung(_ id: String) -> String {
+        let notiz = schritt(id)?.notiz ?? ""
+        let teile: [String]
+        switch id {
+        case "auftrag": teile = [kundenReferenz.isEmpty ? "" : "Ref. \(kundenReferenz)"]
+        case "reederei", "airline":
+            teile = [frachtfuehrer?.name ?? "", bookingNummer.isEmpty ? "" : "BC \(bookingNummer)"]
+        case "trucker": teile = [trucker?.name ?? "", trucker == nil ? "" : abholdatum.kurz]
+        case "verladung": teile = [containerNummer]
+        case "zoll": teile = [zNummer]
+        case "bl", "awb": teile = [blNummer]
+        case "zugestellt": teile = [zustelldatum.kurz]
+        default: teile = []
+        }
+        return (teile + [notiz]).filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     func setzeNotiz(_ id: String, _ text: String) {
@@ -326,7 +377,7 @@ struct SchrittZeile: View {
                 Label(vorlage.titel, systemImage: vorlage.symbol)
                     .foregroundStyle(erledigt ? Color.secondary : Color.primary)
                 if let eintrag, let am = eintrag.erledigtAm {
-                    Text("\(eintrag.erledigtVon.isEmpty ? "unbekannt" : eintrag.erledigtVon) · \(am.kurz) \(am.uhrzeit)\(eintrag.automatisch == true ? " · automatisch" : "")")
+                    Text("\(eintrag.anzeigeName.isEmpty ? "unbekannt" : eintrag.anzeigeName) · \(am.kurz) \(am.uhrzeit)\(eintrag.automatisch == true ? " · automatisch" : "")")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -374,7 +425,7 @@ struct SchrittKurzinfo: View {
             }
             if let l = auftrag.letzterSchritt, !l.eintrag.erledigtVon.isEmpty {
                 Spacer(minLength: 4)
-                Text(l.eintrag.erledigtVon).foregroundStyle(.tertiary)
+                Text(l.eintrag.anzeigeName).foregroundStyle(.tertiary)
             }
         }
         .font(.caption)
