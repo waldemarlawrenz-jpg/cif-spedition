@@ -15,7 +15,7 @@ enum PartnerRolle: String, CaseIterable, Identifiable, Codable {
 enum AuftragStatus: String, CaseIterable, Identifiable, Codable {
     case angelegt = "Angelegt"
     case gebuchtReeder = "Gebucht Reeder"
-    case gebuchtTrucker = "Gebucht Trucker"
+    case gebuchtTrucker = "Vorlauf gebucht"
     case geladen = "Geladen"
     case zolldocs = "Zolldocs erledigt"
     case blVersendet = "BL versendet"
@@ -33,6 +33,7 @@ enum AuftragStatus: String, CaseIterable, Identifiable, Codable {
         if let s = AuftragStatus(rawValue: text) { return s }
         switch text {
         case "Gebucht": return .gebuchtReeder
+        case "Gebucht Trucker": return .gebuchtTrucker
         case "Unterwegs": return .geladen
         case "Zugestellt": return .blVersendet
         default: return .angelegt   // u. a. "Angeboten"
@@ -46,6 +47,13 @@ enum Transportart: String, CaseIterable, Identifiable, Codable {
     case seeLCL = "Seefracht LCL"
     case luft = "Luftfracht"
     case kombiniert = "Kombiniert"
+    var id: Self { self }
+}
+
+/// Export oder Import – gleiche Schritte, nur die Bezeichnungen passen sich an
+enum Richtung: String, CaseIterable, Identifiable, Codable {
+    case ausfuhr = "Export"
+    case einfuhr = "Import"
     var id: Self { self }
 }
 
@@ -133,6 +141,10 @@ final class Auftrag {
     var frachtfuehrer: Partner?
     /// Trucker für Vor-/Nachlauf bzw. LKW-Transport
     var trucker: Partner?
+    /// "Export" oder "Import"
+    var richtungRaw: String = Richtung.ausfuhr.rawValue
+    /// true = Vor-/Nachlauf per Zug statt per Truck
+    var vorlaufZug: Bool = false
 
     var absender: String = ""
     var empfaenger: String = ""
@@ -174,6 +186,11 @@ final class Auftrag {
     var status: AuftragStatus {
         get { AuftragStatus.ausGespeichert(statusRaw) }
         set { statusRaw = newValue.rawValue }
+    }
+
+    var richtung: Richtung {
+        get { Richtung(rawValue: richtungRaw) ?? .ausfuhr }
+        set { richtungRaw = newValue.rawValue }
     }
 
     var transportart: Transportart {
