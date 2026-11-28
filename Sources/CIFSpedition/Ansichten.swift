@@ -1,149 +1,26 @@
 import SwiftUI
 import SwiftData
 
-// MARK: - Kopf im Auftrag: alles Wichtige auf einen Blick, Status mit einem Klick
-
-struct AuftragKopf: View {
-    let auftrag: Auftrag
-
-    private var kw: Int { Zeitraeume.kalender.component(.weekOfYear, from: auftrag.abholdatum) }
-
-    var body: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 12) {
-                // Nummer + Status
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(auftrag.nummer)
-                        .font(.title2.bold())
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .fixedSize()
-                        .textSelection(.enabled)
-                    Text("KW \(kw)")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                    Spacer(minLength: 8)
-                    StatusWahl(auftrag: auftrag)
-                }
-
-                // Eckdaten: nebeneinander, wenn Platz ist – sonst zweispaltig
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .top, spacing: 24) {
-                        info("Kunde", auftrag.kunde?.name ?? "–")
-                        info("Route", auftrag.route)
-                        info("Verladung", auftrag.abholdatum.deutsch)
-                        info("Trucker", auftrag.trucker?.name ?? "offen")
-                    }
-                    Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 8) {
-                        GridRow {
-                            info("Kunde", auftrag.kunde?.name ?? "–")
-                            info("Verladung", auftrag.abholdatum.deutsch)
-                        }
-                        GridRow {
-                            info("Route", auftrag.route)
-                            info("Trucker", auftrag.trucker?.name ?? "offen")
-                        }
-                    }
-                }
-
-                // Fortschritt
-                HStack(spacing: 3) {
-                    ForEach(auftrag.ablauf) { v in
-                        Capsule()
-                            .fill(auftrag.istErledigt(v.id) ? Color.green
-                                  : (v.id == auftrag.naechsterSchritt?.id ? v.kategorie.farbe : Color.secondary.opacity(0.2)))
-                            .frame(height: 6)
-                            .help(v.titel)
-                    }
-                }
-                HStack(spacing: 8) {
-                    if let n = auftrag.naechsterSchritt {
-                        Circle().fill(n.kategorie.farbe).frame(width: 8, height: 8)
-                        Text(n.titel)
-                            .font(.callout.weight(.semibold))
-                            .lineLimit(1)
-                        Spacer(minLength: 4)
-                        Text("\(auftrag.erledigteSchritte)/\(auftrag.ablauf.count)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                        Button("Erledigt") { auftrag.setzeSchritt(n.id, erledigt: true) }
-                            .controlSize(.small)
-                    } else {
-                        Label("Alle Schritte erledigt", systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
-                    }
-                }
-            }
-            .padding(.vertical, 4)
-        }
-    }
-
-    private func info(_ titel: String, _ wert: String) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(titel).font(.caption).foregroundStyle(.secondary)
-            Text(wert).font(.body.weight(.medium)).lineLimit(1).truncationMode(.tail)
-        }
-    }
-}
-
-/// Status als kompaktes Menü (farbiges Etikett) – ein Klick zum Ändern
-struct StatusWahl: View {
-    let auftrag: Auftrag
-
-    var body: some View {
-        Menu {
-            ForEach(AuftragStatus.allCases) { s in
-                Button {
-                    auftrag.status = s
-                } label: {
-                    if auftrag.status == s {
-                        Label(s.rawValue, systemImage: "checkmark")
-                    } else {
-                        Text(s.rawValue)
-                    }
-                }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Text(auftrag.status.rawValue)
-                Image(systemName: "chevron.down").font(.caption2)
-            }
-            .font(.callout.weight(.semibold))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .background(auftrag.status.farbe.opacity(0.18), in: Capsule())
-            .foregroundStyle(auftrag.status.farbe)
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help("Status ändern")
-    }
-}
-
-// MARK: - Rechtsklick-Menü für Aufträge (Liste und Wochenplan)
+// MARK: - Menü für Aufträge (Rechtsklick in Liste und Wochenplan, „…“ im Auftrag)
+//
+// Der Status ergibt sich aus den Schritten. Von Hand gibt es nur noch Stornieren,
+// Archivieren und Wieder öffnen.
 
 struct StatusMenue: View {
     let auftrag: Auftrag
 
     var body: some View {
-        if let n = auftrag.naechsterSchritt {
+        if auftrag.status.istOffen, let n = auftrag.naechsterSchritt {
             Button("Erledigt: \(n.titel)") { auftrag.setzeSchritt(n.id, erledigt: true) }
+            Divider()
         }
-        Menu("Status") {
-            ForEach(AuftragStatus.allCases) { s in
-                Button {
-                    auftrag.status = s
-                } label: {
-                    if auftrag.status == s {
-                        Label(s.rawValue, systemImage: "checkmark")
-                    } else {
-                        Text(s.rawValue)
-                    }
-                }
-            }
+        if auftrag.status == .storniert || auftrag.status == .archiviert {
+            Button("Wieder öffnen") { auftrag.wiederOeffnen() }
+        } else {
+            Button("Archivieren") { auftrag.status = .archiviert }
+            Button("Stornieren") { auftrag.status = .storniert }
         }
+        Divider()
         Button("Ordner im Finder öffnen") { AuftragsOrdner.oeffnen(auftrag) }
             .disabled(auftrag.ordnerPfad.isEmpty)
     }
@@ -333,39 +210,6 @@ struct PlanKarte: View {
         if !auftrag.containerNummer.isEmpty { teile.append(auftrag.containerNummer) }
         if let t = auftrag.trucker { teile.append("Trucker: " + t.name) }
         return teile.joined(separator: " · ")
-    }
-}
-
-// MARK: - Trucker auswählen oder direkt neu anlegen
-
-struct TruckerAuswahl: View {
-    @Environment(\.modelContext) private var context
-    @Query(sort: \Partner.name) private var partner: [Partner]
-    let auftrag: Auftrag
-    @State private var neuAnlegen = false
-
-    private var trucker: [Partner] { partner.filter { $0.rolle == .trucker } }
-
-    var body: some View {
-        LabeledContent("Trucker") {
-            HStack {
-                Picker("Trucker", selection: Binding(get: { auftrag.trucker }, set: { auftrag.trucker = $0 })) {
-                    Text("– noch keiner –").tag(nil as Partner?)
-                    ForEach(trucker) { t in
-                        Text(t.ort.isEmpty ? t.name : "\(t.name) · \(t.ort)").tag(t as Partner?)
-                    }
-                }
-                .labelsHidden()
-                Button("Neuer Trucker …") { neuAnlegen = true }
-            }
-        }
-        .sheet(isPresented: $neuAnlegen) {
-            NeuerTruckerSheet { t in
-                context.insert(t)
-                auftrag.trucker = t
-                try? context.save()
-            }
-        }
     }
 }
 
