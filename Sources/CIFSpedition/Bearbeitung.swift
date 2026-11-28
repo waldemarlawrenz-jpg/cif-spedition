@@ -28,6 +28,16 @@ enum SchrittKategorie: String, CaseIterable, Identifiable, Hashable {
 
     static let filterbar: [SchrittKategorie] = [.buchung, .zoll, .bl, .rechnung]
 
+    var kurz: String {
+        switch self {
+        case .buchung: "Buchung"
+        case .zoll: "Zoll"
+        case .bl: "BL"
+        case .rechnung: "Rechnung"
+        case .fertig: "Fertig"
+        }
+    }
+
     var farbe: Color {
         switch self {
         case .buchung: .blue
@@ -197,6 +207,8 @@ extension Auftrag {
     /// Z-Nummer → "Zoll erledigt". Wird das Feld wieder geleert, nimmt die App ihren eigenen Haken zurück.
     func automatischeSchritte(von name: String = Team.aktuell) {
         let truckerName = trucker?.name ?? ""
+        // Kunde eingetragen → Auftrag liegt vor
+        regel("auftrag", kunde?.name ?? "", name)
         switch transportart {
         case .lkw:
             regel("trucker", bookingNummer + truckerName, name)
