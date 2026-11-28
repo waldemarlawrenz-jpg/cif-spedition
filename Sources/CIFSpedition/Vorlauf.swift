@@ -8,6 +8,15 @@ import AppKit
 enum Lauf {
     case rund, hin, rueck
 
+    /// Name im Mail-Protokoll
+    var mailArt: String {
+        switch self {
+        case .rund: return "Rundlauf"
+        case .hin: return "Hinlauf"
+        case .rueck: return "Rücklauf"
+        }
+    }
+
     var titel: String {
         switch self {
         case .rund: return "Rundlauf"
@@ -86,7 +95,14 @@ extension Auftrag {
         return n.split(separator: " ").first.map(String.init) ?? n
     }
 
+    /// Mit Ladedatum vorne, z. B. "01.12. · Hamm / POT / 40HQ / RTM ECT"
     var kurzzeile: String {
+        let tag = abholdatum.formatted(.dateTime.day(.twoDigits).month(.twoDigits).locale(deLocale))
+        let rest = kurzzeileOhneDatum
+        return rest.isEmpty ? tag : "\(tag) · \(rest)"
+    }
+
+    var kurzzeileOhneDatum: String {
         let ladeort = ladestelle.map { $0.ort.isEmpty ? $0.name : $0.ort } ?? abholort
         let ziel = zielort.isEmpty ? "" : Auftrag.hafenKurz(zielort)
         var container = containertyp.isEmpty ? "" : (Auftrag.klammerKuerzel(containertyp) ?? containertyp)
@@ -96,9 +112,27 @@ extension Auftrag {
         let ausgang = [hafenName.isEmpty ? "" : Auftrag.hafenKurz(hafenName), terminal]
             .filter { !$0.isEmpty }
             .joined(separator: " ")
-        let tag = abholdatum.formatted(.dateTime.day(.twoDigits).month(.twoDigits).locale(deLocale))
-        let rest = [ladeort, ziel, container, ausgang].filter { !$0.isEmpty }.joined(separator: " / ")
-        return rest.isEmpty ? tag : "\(tag) · \(rest)"
+        return [ladeort, ziel, container, ausgang].filter { !$0.isEmpty }.joined(separator: " / ")
+    }
+
+    // MARK: Mail-Protokoll
+
+    func mailMerken(_ art: String, an: String) {
+        mails = mails + [MailEintrag(art: art, an: an, am: Date(), von: Team.aktuell)]
+    }
+
+    func letzteMail(_ art: String) -> MailEintrag? {
+        mails.last { $0.art == art }
+    }
+
+    /// "Auftragsbestätigung 27.11. · Hinlauf 27.11." (je Art die letzte)
+    var mailUebersicht: String {
+        var gesehen = Set<String>()
+        return mails.reversed()
+            .filter { gesehen.insert($0.art).inserted }
+            .reversed()
+            .map { "\($0.art) \($0.am.kurz)" }
+            .joined(separator: " · ")
     }
 
     var schiffText: String {
@@ -212,7 +246,6 @@ struct BuchungFelder: View {
                     eingabe("", $auftrag.bookingNummer)
                         .onSubmit { auftrag.automatischeSchritte() }
                 }
-                feldBox("Container") { ContainertypWahl(auftrag: auftrag) }
             }
             gruppe("Schiff", "ferry") {
                 feldBox("Schiff") { SchiffWahl(name: $auftrag.schiff, reederei: auftrag.frachtfuehrer) }
@@ -280,7 +313,6 @@ struct VorlaufFelder: View {
                 gruppe("Leercontainer abholen", "shippingbox") {
                     feldBox("Leerdepot") { AdressWahl(rolle: .leerdepot, auswahl: $auftrag.leerdepot) }
                     feldBox("Pick-up-Referenz") { eingabe("Referenz", $auftrag.pickupReferenz) }
-                    feldBox("Containertyp") { ContainertypWahl(auftrag: auftrag) }
                 }
             }
             gruppe("Laden", "arrow.down.to.line") {
@@ -339,6 +371,12 @@ struct VorlaufFelder: View {
                     Label("Auftrag senden …", systemImage: "envelope")
                 }
                 .help("\(lauf.titel) per Mail an den Trucker")
+                if let m = auftrag.letzteMail(lauf.mailArt) {
+                    Label("gesendet \(m.am.kurz)", systemImage: "checkmark")
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                        .help("\(lauf.titel) am \(m.am.deutsch) \(m.am.uhrzeit) an \(m.an.isEmpty ? "–" : m.an) (\(m.von))")
+                }
             }
         }
     }
@@ -463,8 +501,9 @@ enum AuftragsMail {
         \(gruss(firma))
         """
         oeffnen(an: a.kunde?.email ?? "", betreff: "Auftragsbestätigung \(a.nummer)\(ref)", text: text)
+        a.mailMerken("Auftragsbestätigung", an: a.kunde?.name ?? "")
         // Abhaken: Bestätigung an den Kunden ist raus
-        if a.ablauf.contains(where: { $0.id == "bcKunde" }), !a.istErledigt("bcKunde") {
+        if !a.istErledigt("bcKunde") {
             a.setzeSchritt("bcKunde", erledigt: true)
         }
     }
@@ -545,6 +584,7 @@ enum AuftragsMail {
         }
         oeffnen(an: empfaenger?.email ?? "",
                 betreff: "\(betreffLauf) \(a.nummer) · Ladetermin \(a.abholdatum.deutsch)", text: text)
+        a.mailMerken(l.mailArt, an: empfaenger?.name ?? "")
     }
 }
 
