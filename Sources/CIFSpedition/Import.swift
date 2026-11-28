@@ -112,6 +112,27 @@ enum AuftragsImport {
     private static let trennzeichen = CharacterSet(charactersIn: " :/-–_")
 
     /// Vergleichsschlüssel: klein, nur Buchstaben und Ziffern ("Dr. Falk" == "Dr.Falk" == "DR FALK")
+    /// Wörter hinter "Kunde :" im Ordner "1)", die kein Zielhafen sind, sondern die Art des Auftrags
+    static let auftragsArten = ["truck", "lkw", "handling", "handlings", "import", "charter", "rückholer", "rueckholer"]
+
+    /// Zielort bereinigen: "Truck", "Handlings", "Import" … sind keine Häfen
+    static func zielBereinigen(_ a: Auftrag) {
+        let s = schluessel(a.zielort)
+        guard auftragsArten.contains(s) else { return }
+        switch s {
+        case "import":
+            a.richtung = .einfuhr
+        case "truck", "lkw":
+            break
+        default:
+            let hinweis = "Auftragsart: \(a.zielort)"
+            if !a.notizen.contains(hinweis) {
+                a.notizen = a.notizen.isEmpty ? hinweis : a.notizen + "\n" + hinweis
+            }
+        }
+        a.zielort = ""
+    }
+
     static func schluessel(_ text: String) -> String {
         // NFC: Finder speichert Umlaute zerlegt ("u" + "¨"), die CSV meist zusammengesetzt ("ü")
         String(text.precomposedStringWithCanonicalMapping.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(Character.init))
@@ -251,6 +272,7 @@ enum AuftragsImport {
                 }
             }
             if !hatKunde { ergebnis.ohneKunde += 1 }
+            zielBereinigen(a)
 
             // Transportart und Status nur bei neuen Aufträgen setzen – Änderungen in der App bleiben erhalten
             if istNeu {
