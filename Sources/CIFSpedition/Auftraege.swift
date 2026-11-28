@@ -235,12 +235,24 @@ struct AuftragZeile: View {
 
 // MARK: - Detail
 
+/// Bereiche im Auftrag – damit nicht alles auf einmal zu sehen ist
+enum AuftragBereich: String, CaseIterable, Identifiable {
+    case auftrag = "Auftrag"
+    case schritte = "Schritte"
+    case kosten = "Kosten"
+    case dokumente = "Dokumente"
+    var id: Self { self }
+}
+
 struct AuftragDetail: View {
     @Environment(\.modelContext) private var context
     @Bindable var auftrag: Auftrag
     @Query(sort: \Partner.name) private var partner: [Partner]
     @State private var meldung: String?
     @State private var ordnerInhalt: [(name: String, anzahl: Int)] = []
+    @AppStorage("auftragBereich") private var bereichRaw = AuftragBereich.auftrag.rawValue
+
+    private var bereich: AuftragBereich { AuftragBereich(rawValue: bereichRaw) ?? .auftrag }
 
     private var kunden: [Partner] { partner.filter { $0.rolle == .kunde } }
     private var dienstleister: [Partner] { partner.filter { $0.rolle != .kunde } }
@@ -248,19 +260,32 @@ struct AuftragDetail: View {
     var body: some View {
         Form {
             AuftragKopf(auftrag: auftrag)
-            ware
-            BearbeitungSection(auftrag: auftrag)
-            beteiligte
-            route
-            allgemein
-            packstueckeSection
-            kalkulation
-            dokumente
-            ordner
-            Section("Notizen") {
-                TextEditor(text: $auftrag.notizen)
-                    .frame(minHeight: 80)
-                    .font(.body)
+            Section {
+                Picker("Bereich", selection: $bereichRaw) {
+                    ForEach(AuftragBereich.allCases) { Text($0.rawValue).tag($0.rawValue) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
+            switch bereich {
+            case .auftrag:
+                ware
+                beteiligte
+                route
+                allgemein
+            case .schritte:
+                BearbeitungSection(auftrag: auftrag)
+            case .kosten:
+                packstueckeSection
+                kalkulation
+            case .dokumente:
+                dokumente
+                ordner
+                Section("Notizen") {
+                    TextEditor(text: $auftrag.notizen)
+                        .frame(minHeight: 80)
+                        .font(.body)
+                }
             }
         }
         .formStyle(.grouped)
