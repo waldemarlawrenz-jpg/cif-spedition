@@ -166,7 +166,11 @@ struct ContentView: View {
                 }
             }
         }
-        .task { schritteNachziehen() }
+        .task {
+            schritteNachziehen()
+            Stammadressen.anlegenFallsNoetig(context)
+            Kundennummern.vergeben(context)
+        }
     }
 
     @ViewBuilder
