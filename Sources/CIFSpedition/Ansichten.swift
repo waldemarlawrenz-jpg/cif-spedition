@@ -24,6 +24,7 @@ struct AuftragKopf: View {
                     info("Kunde", auftrag.kunde?.name ?? "–")
                     info("Route", auftrag.route)
                     info("Verladung", auftrag.abholdatum.deutsch)
+                    info("Trucker", auftrag.trucker?.name ?? "noch offen")
                     Spacer(minLength: 0)
                 }
 
@@ -274,6 +275,12 @@ struct PlanKarte: View {
                     .font(.caption.monospaced())
                     .foregroundStyle(.secondary)
             }
+            if let t = auftrag.trucker {
+                Label(t.name, systemImage: "truck.box")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
             Text(auftrag.naechsterSchritt?.titel ?? "Alles erledigt")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(k.farbe)
@@ -293,5 +300,85 @@ struct PlanKarte: View {
                 .stroke(gewaehlt ? Color.accentColor : Color.secondary.opacity(0.25), lineWidth: gewaehlt ? 2 : 1)
         }
         .contentShape(RoundedRectangle(cornerRadius: 9))
+    }
+}
+
+// MARK: - Trucker auswählen oder direkt neu anlegen
+
+struct TruckerAuswahl: View {
+    @Environment(\.modelContext) private var context
+    @Query(sort: \Partner.name) private var partner: [Partner]
+    let auftrag: Auftrag
+    @State private var neuAnlegen = false
+
+    private var trucker: [Partner] { partner.filter { $0.rolle == .trucker } }
+
+    var body: some View {
+        LabeledContent("Trucker") {
+            HStack {
+                Picker("Trucker", selection: Binding(get: { auftrag.trucker }, set: { auftrag.trucker = $0 })) {
+                    Text("– noch keiner –").tag(nil as Partner?)
+                    ForEach(trucker) { t in
+                        Text(t.ort.isEmpty ? t.name : "\(t.name) · \(t.ort)").tag(t as Partner?)
+                    }
+                }
+                .labelsHidden()
+                Button("Neuer Trucker …") { neuAnlegen = true }
+            }
+        }
+        .sheet(isPresented: $neuAnlegen) {
+            NeuerTruckerSheet { t in
+                context.insert(t)
+                auftrag.trucker = t
+                try? context.save()
+            }
+        }
+    }
+}
+
+struct NeuerTruckerSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    var anlegen: (Partner) -> Void
+
+    @State private var name = ""
+    @State private var ansprechpartner = ""
+    @State private var telefon = ""
+    @State private var email = ""
+    @State private var ort = ""
+    @State private var notizen = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Neuer Trucker").font(.title2.bold())
+            Form {
+                TextField("Firma / Name", text: $name)
+                TextField("Ansprechpartner / Disponent", text: $ansprechpartner)
+                TextField("Telefon", text: $telefon)
+                TextField("E-Mail", text: $email)
+                TextField("Ort", text: $ort)
+                TextField("Notizen (z. B. Kennzeichen, Preise, Fahrzeuge)", text: $notizen, axis: .vertical)
+                    .lineLimit(2...4)
+            }
+            .formStyle(.grouped)
+            HStack {
+                Spacer()
+                Button("Abbrechen") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Anlegen") {
+                    let t = Partner(name: name.trimmingCharacters(in: .whitespaces), rolle: .trucker)
+                    t.ansprechpartner = ansprechpartner
+                    t.telefon = telefon
+                    t.email = email
+                    t.ort = ort
+                    t.notizen = notizen
+                    anlegen(t)
+                    dismiss()
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 460)
     }
 }
