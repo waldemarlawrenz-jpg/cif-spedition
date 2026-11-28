@@ -16,6 +16,8 @@ struct NeuerAuftragDaten {
     var reederei: Partner?
     var transportart: Transportart
     var richtung: Richtung
+    /// Wie viele gleiche Aufträge (fortlaufende Nummern)
+    var auftragsAnzahl: Int = 1
 }
 
 struct NeuerAuftragSheet: View {
@@ -31,6 +33,7 @@ struct NeuerAuftragSheet: View {
     @State private var reederei: Partner?
     @State private var transportart: Transportart = .seeFCL
     @State private var richtung: Richtung = .ausfuhr
+    @State private var auftragsAnzahl = 1
 
     private var mitContainer: Bool { transportart == .seeFCL }
 
@@ -81,6 +84,19 @@ struct NeuerAuftragSheet: View {
                 }
             }
             .formStyle(.grouped)
+            HStack(spacing: 8) {
+                Text("Anzahl Aufträge")
+                Text("\(auftragsAnzahl)")
+                    .font(.headline)
+                    .monospacedDigit()
+                    .frame(minWidth: 22)
+                Stepper("Anzahl Aufträge", value: $auftragsAnzahl, in: 1...30)
+                    .labelsHidden()
+                Text(auftragsAnzahl == 1 ? "" : "gleiche Aufträge mit fortlaufenden Nummern")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 4)
             Text("Die Auftragsnummer richtet sich nach dem Monat des Ladedatums.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -88,13 +104,14 @@ struct NeuerAuftragSheet: View {
                 Spacer()
                 Button("Abbrechen") { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button("Auftrag anlegen") {
+                Button(auftragsAnzahl == 1 ? "Auftrag anlegen" : "\(auftragsAnzahl) Aufträge anlegen") {
                     anlegen(NeuerAuftragDaten(
                         kunde: kunde, ladedatum: ladedatum, ladestelle: ladestelle,
                         containertyp: mitContainer ? containertyp : "", anzahl: anzahl,
                         bestimmungshafen: bestimmungshafen.trimmingCharacters(in: .whitespaces),
                         reederei: transportart == .lkw ? nil : reederei,
-                        transportart: transportart, richtung: richtung))
+                        transportart: transportart, richtung: richtung,
+                        auftragsAnzahl: auftragsAnzahl))
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
