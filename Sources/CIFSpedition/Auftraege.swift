@@ -261,14 +261,26 @@ struct AuftragListe: View {
                 }
             }
             Spacer()
-            Picker("Darstellung", selection: $ansichtRaw) {
-                Label("Zeilen", systemImage: "list.bullet").tag("zeilen")
-                Label("Karten", systemImage: "rectangle.grid.1x2").tag("karten")
+            VStack(alignment: .trailing, spacing: 8) {
+                Picker("Darstellung", selection: $ansichtRaw) {
+                    Label("Zeilen", systemImage: "list.bullet").tag("zeilen")
+                    Label("Karten", systemImage: "rectangle.grid.1x2").tag("karten")
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .help("Zeilen: ein Auftrag je Zeile über die ganze Breite · Karten: zwei Zeilen je Auftrag")
+                Button {
+                    neuAnlegen = true
+                } label: {
+                    Label("Auftrag anlegen", systemImage: "plus.circle.fill")
+                        .font(.headline)
+                        .padding(.horizontal, 6)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .help("Neuen Auftrag anlegen (⌘N)")
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            .help("Zeilen: ein Auftrag je Zeile über die ganze Breite · Karten: zwei Zeilen je Auftrag")
         }
         .padding(.horizontal, 16)
         .padding(.top, 12)
