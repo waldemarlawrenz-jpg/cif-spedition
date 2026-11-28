@@ -6,6 +6,7 @@ import SwiftData
 enum PartnerRolle: String, CaseIterable, Identifiable, Codable {
     case kunde = "Kunde"
     case frachtfuehrer = "Frachtführer / Reederei"
+    case trucker = "Trucker"
     case agent = "Agent"
     case sonstige = "Sonstige"
     var id: Self { self }
@@ -74,6 +75,9 @@ final class Partner {
     @Relationship(deleteRule: .nullify, inverse: \Auftrag.frachtfuehrer)
     var auftraegeAlsFrachtfuehrer: [Auftrag]? = []
 
+    @Relationship(deleteRule: .nullify, inverse: \Auftrag.trucker)
+    var auftraegeAlsTrucker: [Auftrag]? = []
+
     init(name: String = "", rolle: PartnerRolle = .kunde) {
         self.name = name
         self.rolleRaw = rolle.rawValue
@@ -97,7 +101,7 @@ final class Partner {
     }
 
     var alleAuftraege: [Auftrag] {
-        ((auftraegeAlsKunde ?? []) + (auftraegeAlsFrachtfuehrer ?? []))
+        ((auftraegeAlsKunde ?? []) + (auftraegeAlsFrachtfuehrer ?? []) + (auftraegeAlsTrucker ?? []))
             .sorted { $0.datum > $1.datum }
     }
 }
@@ -115,6 +119,8 @@ final class Auftrag {
 
     var kunde: Partner?
     var frachtfuehrer: Partner?
+    /// Trucker für Vor-/Nachlauf bzw. LKW-Transport
+    var trucker: Partner?
 
     var absender: String = ""
     var empfaenger: String = ""
