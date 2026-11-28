@@ -409,7 +409,7 @@ struct AuftragTabellenZeile: View {
     private var naechster: some View {
         let k = auftrag.naechsteKategorie
         return HStack {
-            Text(auftrag.naechsterSchritt?.titel ?? "Alles erledigt")
+            Text(auftrag.naechsterText)
                 .font(.caption.weight(.semibold))
                 .lineLimit(1)
                 .padding(.horizontal, 8)
