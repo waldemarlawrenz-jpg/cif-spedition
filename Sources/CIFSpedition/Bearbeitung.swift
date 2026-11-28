@@ -13,6 +13,30 @@ struct Arbeitsschritt: Codable, Hashable, Identifiable {
     var erledigtAm: Date?
     var erledigtVon: String = ""
     var notiz: String = ""
+    /// true = von der App gesetzt (z. B. weil eine Buchungsnummer eingetragen wurde)
+    var automatisch: Bool?
+}
+
+/// Wofür ein Schritt steht – bestimmt die Farbe in Liste und Wochenplan
+enum SchrittKategorie: String, CaseIterable, Identifiable, Hashable {
+    case buchung = "Buchung & Verladung"
+    case zoll = "Zoll & SI"
+    case bl = "BL"
+    case rechnung = "Rechnung"
+    case fertig = "Fertig"
+    var id: Self { self }
+
+    static let filterbar: [SchrittKategorie] = [.buchung, .zoll, .bl, .rechnung]
+
+    var farbe: Color {
+        switch self {
+        case .buchung: .blue
+        case .zoll: .purple
+        case .bl: .orange
+        case .rechnung: .green
+        case .fertig: .gray
+        }
+    }
 }
 
 /// Vorlage eines Schritts im Ablauf
@@ -23,6 +47,15 @@ struct SchrittVorlage: Identifiable, Hashable {
     var hinweis: String = "Notiz"
     /// Status, auf den der Auftrag gesetzt wird, sobald dieser Schritt erledigt ist
     var status: AuftragStatus? = nil
+
+    var kategorie: SchrittKategorie {
+        switch id {
+        case "zoll", "si": .zoll
+        case "blEntwurf", "bl", "awb": .bl
+        case "rechnung", "bezahlt": .rechnung
+        default: .buchung
+        }
+    }
 }
 
 enum Ablauf {
@@ -142,6 +175,7 @@ extension Auftrag {
         aendern(id) { s in
             s.erledigtAm = erledigt ? Date() : nil
             s.erledigtVon = erledigt ? name : ""
+            s.automatisch = nil
             if let notiz, !notiz.isEmpty { s.notiz = notiz }
         }
         if erledigt { statusNachziehen() }
@@ -153,6 +187,40 @@ extension Auftrag {
 
     func setzeMitarbeiter(_ id: String, _ name: String) {
         aendern(id) { $0.erledigtVon = name }
+    }
+
+    var naechsteKategorie: SchrittKategorie { naechsterSchritt?.kategorie ?? .fertig }
+
+    /// Schritte aus den eingetragenen Feldern ableiten:
+    /// Buchungsnummer → "bei Reederei gebucht" (LKW: Trucker, Luft: Airline) → Status "Gebucht";
+    /// Z-Nummer → "Zoll erledigt". Wird das Feld wieder geleert, nimmt die App ihren eigenen Haken zurück.
+    func automatischeSchritte(von name: String = Team.aktuell) {
+        let buchung: String
+        switch transportart {
+        case .lkw: buchung = "trucker"
+        case .luft: buchung = "airline"
+        default: buchung = "reederei"
+        }
+        regel(buchung, bookingNummer, name)
+        regel("zoll", zNummer, name)
+    }
+
+    private func regel(_ id: String, _ wert: String, _ name: String) {
+        let leer = wert.trimmingCharacters(in: .whitespaces).isEmpty
+        if !leer, !istErledigt(id) {
+            aendern(id) { s in
+                s.erledigtAm = Date()
+                s.erledigtVon = name
+                s.automatisch = true
+            }
+            statusNachziehen()
+        } else if leer, let s = schritt(id), s.erledigtAm != nil, s.automatisch == true {
+            aendern(id) { s in
+                s.erledigtAm = nil
+                s.erledigtVon = ""
+                s.automatisch = nil
+            }
+        }
     }
 
     /// Status nur vorwärts setzen; storniert/archiviert bleibt unverändert
@@ -235,7 +303,7 @@ struct SchrittZeile: View {
                 Label(vorlage.titel, systemImage: vorlage.symbol)
                     .foregroundStyle(erledigt ? Color.secondary : Color.primary)
                 if let eintrag, let am = eintrag.erledigtAm {
-                    Text("\(eintrag.erledigtVon.isEmpty ? "unbekannt" : eintrag.erledigtVon) · \(am.kurz) \(am.uhrzeit)")
+                    Text("\(eintrag.erledigtVon.isEmpty ? "unbekannt" : eintrag.erledigtVon) · \(am.kurz) \(am.uhrzeit)\(eintrag.automatisch == true ? " · automatisch" : "")")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -273,7 +341,7 @@ struct SchrittKurzinfo: View {
             Text("\(auftrag.erledigteSchritte)/\(auftrag.ablauf.count)")
                 .monospacedDigit()
             if let n = auftrag.naechsterSchritt {
-                Text("Als Nächstes: \(n.titel)").lineLimit(1)
+                Text("Als Nächstes: \(n.titel)").lineLimit(1).foregroundStyle(n.kategorie.farbe)
             } else {
                 Text("Alle Schritte erledigt").foregroundStyle(.green)
             }
