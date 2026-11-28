@@ -478,19 +478,26 @@ struct AuftragDetail: View {
     @AppStorage("maskeAngabenOffen") private var angabenOffen = false
     @AppStorage("maskeKostenOffen") private var kostenOffen = false
     @AppStorage("maskeDokumenteOffen") private var dokumenteOffen = false
+    /// Klick auf einen Status in der Fortschrittsleiste → zu diesem Schritt springen
+    @State private var sprungZiel: String?
+    @State private var sprungZaehler = 0
 
     private var kunden: [Partner] { partner.filter { $0.rolle == .kunde } }
     private var dienstleister: [Partner] { partner.filter { $0.rolle != .kunde } }
 
     var body: some View {
+        ScrollViewReader { proxy in
         Form {
             MaskeKopf(auftrag: auftrag,
                       mailKunde: { AuftragsMail.kunde(auftrag) },
-                      mailTrucker: { AuftragsMail.trucker(auftrag) })
+                      mailTrucker: { AuftragsMail.trucker(auftrag) },
+                      waehlen: springe)
             AblaufSection(auftrag: auftrag,
                           rechnung: rechnungErstellen,
                           mailKunde: { AuftragsMail.kunde(auftrag) },
-                          mailTrucker: { AuftragsMail.trucker(auftrag) })
+                          mailTrucker: { AuftragsMail.trucker(auftrag) },
+                          sprungZiel: sprungZiel,
+                          sprungZaehler: sprungZaehler)
 
             Section {
                 Aufklapper(titel: "Absender, Empfänger & Ware", symbol: "person.2", offen: $angabenOffen)
@@ -522,6 +529,13 @@ struct AuftragDetail: View {
             }
         }
         .formStyle(.grouped)
+        .onChange(of: sprungZaehler) {
+            guard let ziel = sprungZiel else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                withAnimation { proxy.scrollTo("schritt-\(ziel)", anchor: .top) }
+            }
+        }
+        }
         .navigationTitle(auftrag.nummer)
         .navigationSubtitle(auftrag.kunde?.name ?? "")
         .onAppear { ordnerInhalt = AuftragsOrdner.inhalt(auftrag) }
@@ -544,6 +558,15 @@ struct AuftragDetail: View {
         } message: {
             Text(meldung ?? "")
         }
+    }
+
+    private func springe(_ status: AuftragStatus) {
+        let id: String? = status == .angelegt
+            ? "auftrag"
+            : auftrag.ablauf.first(where: { $0.status == status })?.id
+        guard let id else { return }
+        sprungZiel = id
+        sprungZaehler += 1
     }
 
     // MARK: Abschnitte
