@@ -73,6 +73,7 @@ struct ContentView: View {
     @State private var auftragID: PersistentIdentifier?
     @State private var partnerID: PersistentIdentifier?
     @State private var rechnungID: PersistentIdentifier?
+    @State private var spalten: NavigationSplitViewVisibility = .all
 
     /// Schritte aus vorhandenen Feldern ableiten (z. B. bei früher importierten Aufträgen)
     private func schritteNachziehen() {
@@ -82,7 +83,7 @@ struct ContentView: View {
     }
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $spalten) {
             List(Bereich.allCases, selection: $bereich) { b in
                 Label(b.rawValue, systemImage: b.symbol)
             }
@@ -141,6 +142,18 @@ struct ContentView: View {
                     ContentUnavailableView("Keine Rechnung ausgewählt", systemImage: "doc.text",
                                            description: Text("Rechnungen erstellst du im Auftrag unter „Dokumente“."))
                 }
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    withAnimation { spalten = spalten == .detailOnly ? .all : .detailOnly }
+                } label: {
+                    Label(spalten == .detailOnly ? "Listen einblenden" : "Nur Auftrag zeigen",
+                          systemImage: spalten == .detailOnly ? "sidebar.left" : "rectangle.inset.filled")
+                }
+                .keyboardShortcut("l", modifiers: [.command, .option])
+                .help("Liste und Seitenleiste aus- bzw. einblenden (⌥⌘L)")
             }
         }
         .task { schritteNachziehen() }
