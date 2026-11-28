@@ -242,7 +242,10 @@ extension Auftrag {
         case "reederei", "airline":
             teile = [frachtfuehrer?.name ?? "", bookingNummer.isEmpty ? "" : "BC \(bookingNummer)", schiff]
         case "trucker":
-            teile = [trucker?.name ?? "", trucker == nil ? "" : abholdatum.kurz,
+            teile = [halblauf && transportart != .lkw
+                        ? "Hin: \(trucker?.name ?? "offen") · Rück: \(trucker2?.name ?? "offen")"
+                        : (trucker?.name ?? ""),
+                     trucker == nil ? "" : abholdatum.kurz,
                      leerdepot.map { "Depot \($0.name)" } ?? "", abgabeTerminal.map { "→ \($0.name)" } ?? ""]
         case "verladung": teile = [containerNummer]
         case "verschifft": teile = [schiff, reise]
@@ -277,10 +280,11 @@ extension Auftrag {
             regel("trucker", bookingNummer + truckerName, name)
         case .luft:
             regel("airline", bookingNummer, name)
-            regel("trucker", truckerName, name)
+            regel("trucker", truckerKomplett ? truckerName : "", name)
         default:
             regel("reederei", bookingNummer, name)
-            regel("trucker", truckerName, name)
+            // Halblauf zählt erst, wenn beide Läufe vergeben sind
+            regel("trucker", truckerKomplett ? truckerName : "", name)
         }
         regel("zoll", zNummer, name)
     }
