@@ -17,6 +17,9 @@ struct AuftragListe: View {
     @State private var scrollZiel: PersistentIdentifier?
     @State private var loeschKandidat: Auftrag?
     @State private var meldung: String?
+    @State private var neuAnlegen = false
+    /// "zeilen" = eine Zeile je Auftrag über die ganze Breite, "karten" = Karten mit zwei Zeilen
+    @AppStorage("auftragAnsicht") private var ansichtRaw = "zeilen"
 
     enum Kachelfilter { case bc, bl, trucker, rechnung }
 
@@ -44,7 +47,10 @@ struct AuftragListe: View {
             return passtZeit
                 && (statusFilter == nil || a.status == statusFilter)
                 && (suche.isEmpty || [a.nummer, a.kunde?.name ?? "", a.abholort, a.zielort, a.kundenReferenz,
-                                      a.blNummer, a.containerNummer, a.bookingNummer, a.zNummer, a.trucker?.name ?? ""]
+                                      a.blNummer, a.containerNummer, a.bookingNummer, a.zNummer, a.trucker?.name ?? "",
+                                      a.trucker2?.name ?? "", a.schiff, a.containertyp, a.frachtfuehrer?.name ?? "",
+                                      a.ladestelle?.name ?? "", a.abgangshafen,
+                                      (a.kunde?.kundennummer ?? 0) > 0 ? String(a.kunde?.kundennummer ?? 0) : ""]
                     .joined(separator: " ")
                     .localizedCaseInsensitiveContains(suche))
         }
@@ -61,8 +67,8 @@ struct AuftragListe: View {
         }
     }
 
-    private var gruppen: [Gruppe] {
-        let liste = imZeitraum.filter { passt($0, kachel) }
+    private func gruppen(aus basis: [Auftrag]) -> [Gruppe] {
+        let liste = basis.filter { passt($0, kachel) }
         func anzahl(_ n: Int) -> String { n == 1 ? "1 Verladung" : "\(n) Verladungen" }
         switch gruppierung {
         case .kw:
@@ -108,22 +114,46 @@ struct AuftragListe: View {
         stichtag = kal.date(byAdding: einheit, value: schritt, to: stichtag) ?? stichtag
     }
 
+    /// Container-Nummern, die in mehr als einem Auftrag stehen (stornierte zählen nicht)
+    private var doppelteNummern: Set<String> {
+        var zaehler: [String: Int] = [:]
+        for a in auftraege where a.status != .storniert && !a.containerNummer.isEmpty {
+            zaehler[ContainerNummer.bereinigt(a.containerNummer), default: 0] += 1
+        }
+        return Set(zaehler.filter { $0.value > 1 }.keys)
+    }
+
     // MARK: Ansicht
 
     var body: some View {
-        ScrollViewReader { proxy in
+        // alles nur einmal je Neuzeichnen berechnen (schneller bei vielen Aufträgen)
+        let basis = imZeitraum
+        let gruppenListe = gruppen(aus: basis)
+        let mitDatum = gruppierung != .kw
+        return ScrollViewReader { proxy in
         VStack(spacing: 0) {
             kopfzeile
-            kennzahlen
+            kennzahlen(basis)
+            GeometryReader { geo in
+            // Zeilen brauchen Platz – bei schmalem Fenster automatisch Karten
+            let zeilen = ansichtRaw == "zeilen" && geo.size.width >= 1000
             List(selection: $auswahl) {
-                Section {
-                } header: {
-                    TabellenKopf()
+                if zeilen {
+                    Section {
+                    } header: {
+                        TabellenKopf()
+                    }
                 }
-                ForEach(gruppen) { g in
+                ForEach(gruppenListe) { g in
                     Section {
                         ForEach(g.auftraege) { a in
-                            AuftragTabellenZeile(auftrag: a)
+                            Group {
+                                if zeilen {
+                                    AuftragTabellenZeile(auftrag: a, mitDatum: mitDatum)
+                                } else {
+                                    AuftragZeile(auftrag: a, mitDatum: mitDatum)
+                                }
+                            }
                                 .tag(a.persistentModelID)
                                 .contextMenu {
                                     StatusMenue(auftrag: a)
@@ -138,10 +168,12 @@ struct AuftragListe: View {
                         }
                     }
                 }
-                if gruppen.isEmpty {
+                if gruppenListe.isEmpty {
                     Text(suche.isEmpty ? "Keine Aufträge in diesem Zeitraum." : "Keine Treffer.")
                         .foregroundStyle(.secondary)
                 }
+            }
+            .environment(\.doppelteNummern, doppelteNummern)
             }
         }
         .onChange(of: gruppierungRaw) { stichtag = Date(); kachel = nil }
@@ -152,7 +184,10 @@ struct AuftragListe: View {
                 scrollZiel = nil
             }
         }
-        .searchable(text: $suche, prompt: "Nummer, Kunde, Ort, Container, BC, Trucker …")
+        .searchable(text: $suche, prompt: "Nummer, Kunde, Kd-Nr., Container, BC, Schiff, Trucker …")
+        .sheet(isPresented: $neuAnlegen) {
+            NeuerAuftragSheet { daten in auftragAnlegen(daten) }
+        }
         .navigationTitle("Aufträge")
         .toolbar {
             ToolbarItem {
@@ -172,10 +207,13 @@ struct AuftragListe: View {
                 .help("Bestehende Auftragsordner einlesen")
             }
             ToolbarItem {
-                Button(action: neuerAuftrag) {
+                Button {
+                    neuAnlegen = true
+                } label: {
                     Label("Neuer Auftrag", systemImage: "plus")
                 }
                 .keyboardShortcut("n", modifiers: .command)
+                .help("Neuer Auftrag (⌘N)")
             }
         }
         .confirmationDialog(
@@ -222,16 +260,23 @@ struct AuftragListe: View {
                 }
             }
             Spacer()
+            Picker("Darstellung", selection: $ansichtRaw) {
+                Label("Zeilen", systemImage: "list.bullet").tag("zeilen")
+                Label("Karten", systemImage: "rectangle.grid.1x2").tag("karten")
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            .help("Zeilen: ein Auftrag je Zeile über die ganze Breite · Karten: zwei Zeilen je Auftrag")
         }
         .padding(.horizontal, 16)
         .padding(.top, 12)
         .padding(.bottom, 8)
     }
 
-    private var kennzahlen: some View {
-        let basis = imZeitraum
+    private func kennzahlen(_ basis: [Auftrag]) -> some View {
         let heute = basis.filter { Calendar.current.isDateInToday($0.abholdatum) }.count
-        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 12)], spacing: 12) {
+        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], spacing: 8) {
             KennzahlKachel(titel: "Verladungen", wert: basis.count,
                            hinweis: gruppierung == .kw && heute > 0 ? "\(heute) heute" : "",
                            farbe: .blue, aktiv: kachel == nil) { kachel = nil }
@@ -282,14 +327,26 @@ struct AuftragListe: View {
         meldung = AuftragsImport.importieren(aus: ordner, in: context).text
     }
 
-    private func neuerAuftrag() {
-        stichtag = Date()
+    /// Neuer Auftrag aus dem Erfassungsfenster – Nummer gleich aus dem Monat des Ladedatums
+    private func auftragAnlegen(_ d: NeuerAuftragDaten) {
         kachel = nil
         suche = ""
-        let nr = Nummernkreis.naechsteAuftragsnummer(vorhandene: auftraege.map(\.nummer))
+        stichtag = d.ladedatum
+        let nr = Nummernkreis.naechsteAuftragsnummer(vorhandene: auftraege.map(\.nummer), datum: d.ladedatum)
         let a = Auftrag(nummer: nr)
-        a.transportart = .seeFCL   // CIF: Standard ist Seefracht
         context.insert(a)
+        a.transportart = d.transportart
+        a.richtung = d.richtung
+        a.kunde = d.kunde
+        a.abholdatum = d.ladedatum
+        a.zustelldatum = d.ladedatum
+        a.ladestelle = d.ladestelle
+        a.abholort = d.ladestelle?.ort ?? ""
+        a.containertyp = d.containertyp
+        a.containerAnzahl = d.anzahl
+        a.zielort = d.bestimmungshafen
+        a.frachtfuehrer = d.reederei
+        a.automatischeSchritte()
         meldung = AuftragsOrdner.anlegenOderAktualisieren(a)
         try? context.save()
         auswahl = a.persistentModelID
@@ -297,40 +354,30 @@ struct AuftragListe: View {
     }
 }
 
-// MARK: - Tabelle (Spalten wie im Entwurf, wird bei wenig Platz automatisch schmaler)
+// MARK: - Zeilenansicht: ein Auftrag je Zeile über die ganze Breite
 
 private enum Spalte {
     static let nr: CGFloat = 116
-    static let kunde: CGFloat = 140
-    static let route: CGFloat = 150
-    static let container: CGFloat = 116
-    static let bc: CGFloat = 116
-    /// BC- und Container-Feld zum direkten Eintragen
-    static let nummern: CGFloat = 350
-    static let fortschritt: CGFloat = 110
-    static let naechster: CGFloat = 180
-    static let wer: CGFloat = 76
+    static let kunde: CGFloat = 150
+    static let route: CGFloat = 140
+    static let nummern: CGFloat = 470
+    static let naechster: CGFloat = 210
 }
 
 struct TabellenKopf: View {
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
-                t("Auftrag", Spalte.nr); t("Kunde", Spalte.kunde)
-                t("Route", Spalte.route).frame(maxWidth: .infinity, alignment: .leading)
-                t("BC / Container", Spalte.nummern)
-                t("Fortschritt", Spalte.fortschritt); t("Als Nächstes", Spalte.naechster)
-            }
-            HStack(spacing: 12) {
-                t("Auftrag", Spalte.nr); t("Kunde", Spalte.kunde)
-                t("BC / Container", Spalte.nummern)
-                t("Als Nächstes", Spalte.naechster)
-                Spacer(minLength: 0)
-            }
-            EmptyView()
+        HStack(spacing: 12) {
+            t("Auftrag", Spalte.nr)
+            t("Kunde", Spalte.kunde)
+            Text("Ladung / Ziel / Typ / Terminal")
+                .frame(minWidth: Spalte.route, maxWidth: .infinity, alignment: .leading)
+            t("BC · Container · Typ", Spalte.nummern)
+            t("Als Nächstes", Spalte.naechster)
         }
         .font(.caption.weight(.semibold))
         .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .padding(.horizontal, 4)
     }
 
     private func t(_ text: String, _ breite: CGFloat) -> some View {
@@ -340,33 +387,27 @@ struct TabellenKopf: View {
 
 struct AuftragTabellenZeile: View {
     let auftrag: Auftrag
+    var mitDatum = true
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
-                nummer; kunde; route
-                nummernFelder
-                fortschritt; naechster
-            }
-            HStack(spacing: 12) {
-                nummer; kunde
-                nummernFelder
-                naechster
-                Spacer(minLength: 0)
-            }
-            AuftragZeile(auftrag: auftrag)
+        HStack(spacing: 12) {
+            nummer
+            Text(auftrag.kunde?.name ?? "–")
+                .lineLimit(1)
+                .frame(width: Spalte.kunde, alignment: .leading)
+            Text(mitDatum ? auftrag.kurzzeile : auftrag.kurzzeileOhneDatum)
+                .lineLimit(1)
+                .foregroundStyle(.secondary)
+                .frame(minWidth: Spalte.route, maxWidth: .infinity, alignment: .leading)
+            SchnellNummern(auftrag: auftrag, kompakt: true)
+                .frame(width: Spalte.nummern, alignment: .leading)
+            naechster
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 2)
         .padding(.horizontal, 4)
         .background(auftrag.bcFehlt ? Color.red.opacity(0.10) : Color.clear,
                     in: RoundedRectangle(cornerRadius: 6))
         .help(auftrag.bcFehlt ? "BC von der Reederei fehlt noch" : "")
-    }
-
-    /// BC und Container direkt in der Tabelle eintragen – Schritte haken sich automatisch ab
-    private var nummernFelder: some View {
-        SchnellNummern(auftrag: auftrag)
-            .frame(width: Spalte.nummern, alignment: .leading)
     }
 
     private var nummer: some View {
@@ -379,40 +420,21 @@ struct AuftragTabellenZeile: View {
         }
         .frame(width: Spalte.nr, alignment: .leading)
     }
-    private var kunde: some View {
-        Text(auftrag.kunde?.name ?? "–").lineLimit(1)
-            .frame(width: Spalte.kunde, alignment: .leading)
-    }
-    private var route: some View {
-        Text(auftrag.route).lineLimit(1).foregroundStyle(.secondary)
-            .frame(minWidth: Spalte.route, idealWidth: Spalte.route, maxWidth: .infinity, alignment: .leading)
-    }
-    private func mono(_ text: String, _ breite: CGFloat) -> some View {
-        Text(text.isEmpty ? "–" : text)
-            .font(.callout.monospaced())
-            .lineLimit(1)
-            .foregroundStyle(text.isEmpty ? HierarchicalShapeStyle.tertiary : HierarchicalShapeStyle.secondary)
-            .frame(width: breite, alignment: .leading)
-    }
-    private var fortschritt: some View {
-        let erledigt = auftrag.erledigteSchritte, gesamt = auftrag.ablauf.count
-        return HStack(spacing: 6) {
-            ProgressView(value: Double(erledigt), total: Double(max(gesamt, 1)))
-                .tint(erledigt >= gesamt - 2 ? Color.green : Color.blue)
-            Text("\(erledigt)/\(gesamt)").font(.caption).monospacedDigit().foregroundStyle(.secondary)
-        }
-        .frame(width: Spalte.fortschritt)
-    }
+
     private var naechster: some View {
         let k = auftrag.naechsteKategorie
-        return HStack {
-            Text(auftrag.naechsterText)
+        return HStack(spacing: 6) {
+            Text("\(auftrag.erledigteSchritte)/\(auftrag.ablauf.count)")
+                .font(.caption)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+            Text(auftrag.status.istOffen ? auftrag.naechsterText : auftrag.status.rawValue)
                 .font(.caption.weight(.semibold))
                 .lineLimit(1)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background(k.farbe.opacity(0.15), in: Capsule())
-                .foregroundStyle(k.farbe)
+                .background((auftrag.status.istOffen ? k.farbe : auftrag.status.farbe).opacity(0.15), in: Capsule())
+                .foregroundStyle(auftrag.status.istOffen ? k.farbe : auftrag.status.farbe)
             Spacer(minLength: 0)
         }
         .frame(width: Spalte.naechster, alignment: .leading)
@@ -429,16 +451,16 @@ struct KennzahlKachel: View {
 
     var body: some View {
         Button(action: aktion) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(titel).font(.caption).foregroundStyle(.secondary)
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("\(wert)").font(.title.bold()).monospacedDigit()
-                    if !hinweis.isEmpty {
-                        Text(hinweis).font(.caption.weight(.semibold)).foregroundStyle(farbe)
-                    }
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(String(wert)).font(.title3.bold()).monospacedDigit()
+                    .foregroundStyle(wert > 0 && farbe == .red ? Color.red : Color.primary)
+                Text(titel).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                if !hinweis.isEmpty {
+                    Text(hinweis).font(.caption.weight(.semibold)).foregroundStyle(farbe)
                 }
             }
-            .padding(12)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
             .overlay {
@@ -454,6 +476,7 @@ struct KennzahlKachel: View {
 
 struct AuftragZeile: View {
     let auftrag: Auftrag
+    var mitDatum = true
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
@@ -474,7 +497,7 @@ struct AuftragZeile: View {
                 Spacer(minLength: 4)
                 StatusBadge(text: auftrag.status.rawValue, farbe: auftrag.status.farbe)
             }
-            Text(auftrag.kurzzeile.isEmpty ? auftrag.route : auftrag.kurzzeile)
+            Text(mitDatum ? auftrag.kurzzeile : auftrag.kurzzeileOhneDatum)
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -490,30 +513,16 @@ struct AuftragZeile: View {
 
 // MARK: - Detail
 
-/// Bereiche im Auftrag – damit nicht alles auf einmal zu sehen ist
-enum AuftragBereich: String, CaseIterable, Identifiable {
-    case auftrag = "Auftrag"
-    case schritte = "Schritte"
-    case kosten = "Kosten"
-    case dokumente = "Dokumente"
-    var id: Self { self }
-}
-
 struct AuftragDetail: View {
     @Environment(\.modelContext) private var context
     @Bindable var auftrag: Auftrag
-    @Query(sort: \Partner.name) private var partner: [Partner]
     @State private var meldung: String?
     @State private var ordnerInhalt: [(name: String, anzahl: Int)] = []
-    @AppStorage("maskeAngabenOffen") private var angabenOffen = false
     @AppStorage("maskeKostenOffen") private var kostenOffen = false
     @AppStorage("maskeDokumenteOffen") private var dokumenteOffen = false
     /// Klick auf einen Status in der Fortschrittsleiste → zu diesem Schritt springen
     @State private var sprungZiel: String?
     @State private var sprungZaehler = 0
-
-    private var kunden: [Partner] { partner.filter { $0.rolle == .kunde } }
-    private var dienstleister: [Partner] { partner.filter { $0.rolle != .kunde } }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -530,32 +539,24 @@ struct AuftragDetail: View {
                           sprungZaehler: sprungZaehler)
 
             Section {
-                Aufklapper(titel: "Absender, Empfänger & Ware", symbol: "person.2", offen: $angabenOffen)
-            }
-            if angabenOffen {
-                beteiligte
-                route
-                ware
-                allgemein
-            }
-            Section {
-                Aufklapper(titel: "Packstücke & Kosten", symbol: "shippingbox", offen: $kostenOffen)
+                Aufklapper(titel: "Ware, Kosten & Notizen", symbol: "shippingbox", offen: $kostenOffen)
             }
             if kostenOffen {
+                wareSection
                 packstueckeSection
                 kalkulation
-            }
-            Section {
-                Aufklapper(titel: "Dokumente, Ordner & Notizen", symbol: "folder", offen: $dokumenteOffen)
-            }
-            if dokumenteOffen {
-                dokumente
-                ordner
                 Section("Notizen") {
                     TextEditor(text: $auftrag.notizen)
                         .frame(minHeight: 80)
                         .font(.body)
                 }
+            }
+            Section {
+                Aufklapper(titel: "Dokumente & Ordner", symbol: "folder", offen: $dokumenteOffen)
+            }
+            if dokumenteOffen {
+                dokumente
+                ordner
             }
         }
         .formStyle(.grouped)
@@ -606,74 +607,23 @@ struct AuftragDetail: View {
 
     // MARK: Abschnitte
 
-    private var allgemein: some View {
-        Section("Auftrag") {
-            Picker("Export / Import", selection: $auftrag.richtung) {
-                ForEach(Richtung.allCases) { Text($0.rawValue).tag($0) }
-            }
-            LabeledContent("Auftragsnummer") {
-                Text(auftrag.nummer).monospacedDigit().textSelection(.enabled)
-            }
-            DatePicker("Auftragsdatum", selection: $auftrag.datum, displayedComponents: .date)
-            Picker("Transportart", selection: $auftrag.transportart) {
-                ForEach(Transportart.allCases) { Text($0.rawValue).tag($0) }
-            }
-            Picker("Incoterm", selection: $auftrag.incoterm) {
-                ForEach(Vorlagen.incoterms, id: \.self) { Text($0).tag($0) }
-            }
-        }
-    }
-
-    private var beteiligte: some View {
-        Section("Beteiligte") {
-            Picker("Auftraggeber (Kunde)", selection: $auftrag.kunde) {
-                Text("– keiner –").tag(nil as Partner?)
-                ForEach(kunden) { Text($0.name).tag($0 as Partner?) }
-            }
-            Picker("Reederei / Frachtführer / Agent", selection: $auftrag.frachtfuehrer) {
-                Text("– keiner –").tag(nil as Partner?)
-                ForEach(dienstleister.filter { $0.rolle != .trucker }) { Text($0.name).tag($0 as Partner?) }
-            }
-            TruckerAuswahl(auftrag: auftrag)
-            TextField("Absender (Name, Adresse)", text: $auftrag.absender, axis: .vertical)
-                .lineLimit(2...5)
-            TextField("Empfänger (Name, Adresse)", text: $auftrag.empfaenger, axis: .vertical)
-                .lineLimit(2...5)
-            HStack {
-                Button("Kundenadresse als Absender") {
-                    auftrag.absender = auftrag.kunde?.adresseMehrzeilig ?? ""
-                }
-                Button("Kundenadresse als Empfänger") {
-                    auftrag.empfaenger = auftrag.kunde?.adresseMehrzeilig ?? ""
-                }
-            }
-            .disabled(auftrag.kunde == nil)
-        }
-    }
-
-    private var route: some View {
-        Section("Route & Termine") {
-            TextField("Abholort / Abgangshafen", text: $auftrag.abholort)
-            DatePicker("Abholdatum", selection: $auftrag.abholdatum, displayedComponents: .date)
-            TextField("Zielort / Bestimmungshafen", text: $auftrag.zielort)
-            DatePicker("Zustelldatum (geplant)", selection: $auftrag.zustelldatum, displayedComponents: .date)
-        }
-    }
-
-    private var ware: some View {
-        Section {
-            TextField("BC / Booking-Nummer (Reederei)", text: $auftrag.bookingNummer)
-            TextField("Z-Nummer (Zoll)", text: $auftrag.zNummer)
-            TextField("Container-Nummer", text: $auftrag.containerNummer)
-            TextField("B/L- bzw. AWB-Nummer", text: $auftrag.blNummer)
-            TextField("Auftragsnummer des Kunden", text: $auftrag.kundenReferenz)
+    /// Was sonst nirgends steht: Ware, Gefahrgut, Incoterm, Shipper und Consignee
+    private var wareSection: some View {
+        Section("Ware") {
             TextField("Warenbeschreibung", text: $auftrag.warenbeschreibung, axis: .vertical)
                 .lineLimit(1...4)
             Toggle("Gefahrgut", isOn: $auftrag.gefahrgut)
-        } header: {
-            Text("Referenzen & Ware")
-        } footer: {
-            Text("Buchungsnummer eingetragen → Status „Gebucht Reeder“. Trucker gewählt → „Vorlauf gebucht“. Z-Nummer eingetragen → „Zolldocs erledigt“.")
+            Picker("Incoterm", selection: $auftrag.incoterm) {
+                ForEach(Vorlagen.incoterms, id: \.self) { Text($0).tag($0) }
+            }
+            TextField("Shipper / Absender (Name, Adresse)", text: $auftrag.absender, axis: .vertical)
+                .lineLimit(2...5)
+            TextField("Consignee / Empfänger (Name, Adresse)", text: $auftrag.empfaenger, axis: .vertical)
+                .lineLimit(2...5)
+            Button("Kundenadresse als Shipper übernehmen") {
+                auftrag.absender = auftrag.kunde?.adresseMehrzeilig ?? ""
+            }
+            .disabled(auftrag.kunde == nil)
         }
     }
 
