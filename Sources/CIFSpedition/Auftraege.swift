@@ -21,6 +21,9 @@ struct AuftragListe: View {
     /// Markierte Aufträge (⌘-Klick / ⇧-Klick für mehrere)
     @State private var markiert: Set<PersistentIdentifier> = []
     @State private var sammelLoeschen = false
+    /// Auftrag, der kopiert werden soll (öffnet die Abfrage „Wie oft?“)
+    @State private var kopierVorlage: Auftrag?
+    @State private var kopierAnzahl = 1
     @Query(sort: \Partner.name) private var partner: [Partner]
     /// "zeilen" = eine Zeile je Auftrag über die ganze Breite, "karten" = Karten mit zwei Zeilen
     @AppStorage("auftragAnsicht") private var ansichtRaw = "zeilen"
@@ -178,6 +181,11 @@ struct AuftragListe: View {
             .contextMenu(forSelectionType: PersistentIdentifier.self) { ids in
                 let liste = markierteAuftraege(ids)
                 if liste.count == 1, let a = liste.first {
+                    Button("Kopieren (gleiche Daten, neue Nummer) …") {
+                        kopierAnzahl = 1
+                        kopierVorlage = a
+                    }
+                    Divider()
                     StatusMenue(auftrag: a)
                     Divider()
                     Button("Löschen …", role: .destructive) { loeschKandidat = a }
@@ -211,6 +219,11 @@ struct AuftragListe: View {
             }
         }
         .searchable(text: $suche, prompt: "Nummer, Kunde, Kd-Nr., Container, BC, Schiff, Trucker …")
+        .sheet(item: $kopierVorlage) { v in
+            KopierSheet(vorlage: v, anzahl: $kopierAnzahl) {
+                kopieren(v, anzahl: kopierAnzahl)
+            }
+        }
         .sheet(isPresented: $neuAnlegen) {
             NeuerAuftragSheet { daten in auftragAnlegen(daten) }
         }
@@ -466,25 +479,105 @@ struct AuftragListe: View {
         kachel = nil
         suche = ""
         stichtag = d.ladedatum
-        let nr = Nummernkreis.naechsteAuftragsnummer(vorhandene: auftraege.map(\.nummer), datum: d.ladedatum)
-        let a = Auftrag(nummer: nr)
-        context.insert(a)
-        a.transportart = d.transportart
-        a.richtung = d.richtung
-        a.kunde = d.kunde
-        a.abholdatum = d.ladedatum
-        a.zustelldatum = d.ladedatum
-        a.ladestelle = d.ladestelle
-        a.abholort = d.ladestelle?.ort ?? ""
-        a.containertyp = d.containertyp
-        a.containerAnzahl = d.anzahl
-        a.zielort = d.bestimmungshafen
-        a.frachtfuehrer = d.reederei
-        a.automatischeSchritte()
-        meldung = AuftragsOrdner.anlegenOderAktualisieren(a)
+        var vorhandene = auftraege.map(\.nummer)
+        var neue: [Auftrag] = []
+        var hinweise: [String] = []
+        for _ in 0..<max(1, d.auftragsAnzahl) {
+            let nr = Nummernkreis.naechsteAuftragsnummer(vorhandene: vorhandene, datum: d.ladedatum)
+            vorhandene.append(nr)
+            let a = Auftrag(nummer: nr)
+            context.insert(a)
+            a.transportart = d.transportart
+            a.richtung = d.richtung
+            a.kunde = d.kunde
+            a.abholdatum = d.ladedatum
+            a.zustelldatum = d.ladedatum
+            a.ladestelle = d.ladestelle
+            a.abholort = d.ladestelle?.ort ?? ""
+            a.containertyp = d.containertyp
+            a.containerAnzahl = d.anzahl
+            a.zielort = d.bestimmungshafen
+            a.frachtfuehrer = d.reederei
+            a.automatischeSchritte()
+            if let m = AuftragsOrdner.anlegenOderAktualisieren(a) { hinweise.append(m) }
+            neue.append(a)
+        }
+        meldung = hinweise.first
         try? context.save()
-        auswahl = a.persistentModelID
-        scrollZiel = a.persistentModelID
+        markiertSetzen(neue)
+    }
+
+    /// Neue Aufträge markieren und sichtbar machen (einer: rechts öffnen)
+    private func markiertSetzen(_ neue: [Auftrag]) {
+        guard let erster = neue.first else { return }
+        if neue.count == 1 {
+            auswahl = erster.persistentModelID
+        } else {
+            markiert = Set(neue.map(\.persistentModelID))
+        }
+        scrollZiel = erster.persistentModelID
+    }
+
+    /// Auftrag kopieren: gleiche Eckdaten, neue fortlaufende Nummern.
+    /// Nicht übernommen: BC, Container, BL, Z-Nummer, Referenzen, erledigte Schritte, Mails, Ordner.
+    private func kopieren(_ vorlage: Auftrag, anzahl: Int) {
+        kachel = nil
+        suche = ""
+        var vorhandene = auftraege.map(\.nummer)
+        var neue: [Auftrag] = []
+        var hinweise: [String] = []
+        for _ in 0..<max(1, anzahl) {
+            let nr = Nummernkreis.naechsteAuftragsnummer(vorhandene: vorhandene, datum: vorlage.abholdatum)
+            vorhandene.append(nr)
+            let a = Auftrag(nummer: nr)
+            context.insert(a)
+            a.transportart = vorlage.transportart
+            a.richtung = vorlage.richtung
+            a.incoterm = vorlage.incoterm
+            a.kunde = vorlage.kunde
+            a.frachtfuehrer = vorlage.frachtfuehrer
+            a.trucker = vorlage.trucker
+            a.trucker2 = vorlage.trucker2
+            a.ladestelle = vorlage.ladestelle
+            a.leerdepot = vorlage.leerdepot
+            a.abgabeTerminal = vorlage.abgabeTerminal
+            a.vorlaufZug = vorlage.vorlaufZug
+            a.halblauf = vorlage.halblauf
+            a.ueberAgent = vorlage.ueberAgent
+            a.agent = vorlage.agent
+            a.containertyp = vorlage.containertyp
+            a.containerAnzahl = vorlage.containerAnzahl
+            a.etd = vorlage.etd
+            a.eta = vorlage.eta
+            a.closing = vorlage.closing
+            a.docClosing = vorlage.docClosing
+            a.absender = vorlage.absender
+            a.empfaenger = vorlage.empfaenger
+            a.abholort = vorlage.abholort
+            a.abholdatum = vorlage.abholdatum
+            a.zielort = vorlage.zielort
+            a.zustelldatum = vorlage.zustelldatum
+            a.warenbeschreibung = vorlage.warenbeschreibung
+            a.gefahrgut = vorlage.gefahrgut
+            a.schiff = vorlage.schiff
+            a.abgangshafen = vorlage.abgangshafen
+            a.reise = vorlage.reise
+            // Kalkulation gleich mitnehmen
+            for p in vorlage.positionenSortiert {
+                let k = Kostenposition(bezeichnung: p.bezeichnung)
+                k.einkauf = p.einkauf
+                k.verkauf = p.verkauf
+                k.mwstSatz = p.mwstSatz
+                context.insert(k)
+                k.auftrag = a
+            }
+            a.automatischeSchritte()
+            if let m = AuftragsOrdner.anlegenOderAktualisieren(a) { hinweise.append(m) }
+            neue.append(a)
+        }
+        meldung = hinweise.first
+        try? context.save()
+        markiertSetzen(neue)
     }
 }
 
@@ -1072,5 +1165,43 @@ struct KostenZeile: View {
         }
         .labelsHidden()
         .textFieldStyle(.roundedBorder)
+    }
+}
+
+// MARK: - Auftrag kopieren: wie oft?
+
+struct KopierSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let vorlage: Auftrag
+    @Binding var anzahl: Int
+    var los: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Auftrag \(vorlage.nummer) kopieren").font(.title3.bold())
+            Text([vorlage.kunde?.name ?? "", vorlage.kurzzeile].filter { !$0.isEmpty }.joined(separator: " · "))
+                .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                Text("Wie viele Kopien?")
+                Text("\(anzahl)").font(.headline).monospacedDigit().frame(minWidth: 22)
+                Stepper("Anzahl", value: $anzahl, in: 1...30).labelsHidden()
+            }
+            Text("Übernommen werden Kunde, Ladestelle, Ladedatum, Ziel, Reederei, Schiff, Closing, Trucker, Depot, Terminal, Containertyp und die Kalkulation. BC, Container, BL, Z-Nummer, Referenzen und erledigte Schritte bleiben leer. Die Nummern laufen fortlaufend weiter.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("Abbrechen") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button(anzahl == 1 ? "1 Kopie anlegen" : "\(anzahl) Kopien anlegen") {
+                    los()
+                    dismiss()
+                }
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 460)
     }
 }
