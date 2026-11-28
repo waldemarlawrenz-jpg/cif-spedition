@@ -132,7 +132,7 @@ struct ContentView: View {
             case .partner:
                 HSplitView {
                     PartnerListe(auswahl: $partnerID)
-                        .frame(minWidth: 260, idealWidth: 300, maxWidth: 460)
+                        .frame(minWidth: 300, idealWidth: 380, maxWidth: 560, maxHeight: .infinity)
                     Group {
                         if let id = partnerID, let p: Partner = context.registeredModel(for: id) {
                             PartnerDetail(partner: p).id(id)
@@ -140,8 +140,9 @@ struct ContentView: View {
                             ContentUnavailableView("Kein Partner ausgewählt", systemImage: "person.2")
                         }
                     }
-                    .frame(minWidth: 400, maxWidth: .infinity)
+                    .frame(minWidth: 400, maxWidth: .infinity, maxHeight: .infinity)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .rechnungen:
                 HSplitView {
                     RechnungListe(auswahl: $rechnungID)
