@@ -342,7 +342,7 @@ struct AuftragTabellenZeile: View {
                 mono(auftrag.containerNummer, Spalte.container)
                 mono(auftrag.bookingNummer, Spalte.bc)
                 fortschritt; naechster
-                Text(auftrag.letzterSchritt?.eintrag.erledigtVon ?? "")
+                Text(auftrag.letzterSchritt?.eintrag.anzeigeName ?? "")
                     .lineLimit(1)
                     .foregroundStyle(.secondary)
                     .frame(width: Spalte.wer, alignment: .leading)
@@ -475,35 +475,43 @@ struct AuftragDetail: View {
     @Query(sort: \Partner.name) private var partner: [Partner]
     @State private var meldung: String?
     @State private var ordnerInhalt: [(name: String, anzahl: Int)] = []
-    @AppStorage("auftragBereich") private var bereichRaw = AuftragBereich.auftrag.rawValue
-
-    private var bereich: AuftragBereich { AuftragBereich(rawValue: bereichRaw) ?? .auftrag }
+    @AppStorage("maskeAngabenOffen") private var angabenOffen = false
+    @AppStorage("maskeKostenOffen") private var kostenOffen = false
+    @AppStorage("maskeDokumenteOffen") private var dokumenteOffen = false
 
     private var kunden: [Partner] { partner.filter { $0.rolle == .kunde } }
     private var dienstleister: [Partner] { partner.filter { $0.rolle != .kunde } }
 
     var body: some View {
         Form {
-            AuftragKopf(auftrag: auftrag)
+            MaskeKopf(auftrag: auftrag,
+                      mailKunde: { AuftragsMail.kunde(auftrag) },
+                      mailTrucker: { AuftragsMail.trucker(auftrag) })
+            AblaufSection(auftrag: auftrag,
+                          rechnung: rechnungErstellen,
+                          mailKunde: { AuftragsMail.kunde(auftrag) },
+                          mailTrucker: { AuftragsMail.trucker(auftrag) })
+
             Section {
-                Picker("Bereich", selection: $bereichRaw) {
-                    ForEach(AuftragBereich.allCases) { Text($0.rawValue).tag($0.rawValue) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+                Aufklapper(titel: "Absender, Empfänger & Ware", symbol: "person.2", offen: $angabenOffen)
             }
-            switch bereich {
-            case .auftrag:
-                ware
+            if angabenOffen {
                 beteiligte
                 route
+                ware
                 allgemein
-            case .schritte:
-                BearbeitungSection(auftrag: auftrag)
-            case .kosten:
+            }
+            Section {
+                Aufklapper(titel: "Packstücke & Kosten", symbol: "shippingbox", offen: $kostenOffen)
+            }
+            if kostenOffen {
                 packstueckeSection
                 kalkulation
-            case .dokumente:
+            }
+            Section {
+                Aufklapper(titel: "Dokumente, Ordner & Notizen", symbol: "folder", offen: $dokumenteOffen)
+            }
+            if dokumenteOffen {
                 dokumente
                 ordner
                 Section("Notizen") {
@@ -518,11 +526,14 @@ struct AuftragDetail: View {
         .navigationSubtitle(auftrag.kunde?.name ?? "")
         .onAppear { ordnerInhalt = AuftragsOrdner.inhalt(auftrag) }
         // Buchungsnummer / Z-Nummer eingetragen → passender Schritt abgehakt, Status springt mit
-        .onChange(of: auftrag.bookingNummer) { auftrag.automatischeSchritte() }
-        .onChange(of: auftrag.zNummer) { auftrag.automatischeSchritte() }
+        // nach 2 Sekunden Tipp-Pause (nicht bei jedem Tastendruck), damit die Karte nicht wegspringt
+        .task(id: auftrag.bookingNummer + "|" + auftrag.zNummer) {
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { auftrag.automatischeSchritte() }
+        }
         .onChange(of: auftrag.transportart) { auftrag.automatischeSchritte() }
-        .onChange(of: auftrag.trucker?.persistentModelID) { auftrag.automatischeSchritte() }
         .onDisappear {
+            auftrag.automatischeSchritte()
             // Ordner erst beim Verlassen umbenennen (nicht bei jedem Tastendruck)
             if !auftrag.ordnerPfad.isEmpty {
                 AuftragsOrdner.anlegenOderAktualisieren(auftrag)
@@ -539,6 +550,9 @@ struct AuftragDetail: View {
 
     private var allgemein: some View {
         Section("Auftrag") {
+            Picker("Export / Import", selection: $auftrag.richtung) {
+                ForEach(Richtung.allCases) { Text($0.rawValue).tag($0) }
+            }
             LabeledContent("Auftragsnummer") {
                 Text(auftrag.nummer).monospacedDigit().textSelection(.enabled)
             }
@@ -601,7 +615,7 @@ struct AuftragDetail: View {
         } header: {
             Text("Referenzen & Ware")
         } footer: {
-            Text("Buchungsnummer eingetragen → Status „Gebucht Reeder“. Trucker gewählt → „Gebucht Trucker“. Z-Nummer eingetragen → „Zolldocs erledigt“.")
+            Text("Buchungsnummer eingetragen → Status „Gebucht Reeder“. Trucker gewählt → „Vorlauf gebucht“. Z-Nummer eingetragen → „Zolldocs erledigt“.")
         }
     }
 
