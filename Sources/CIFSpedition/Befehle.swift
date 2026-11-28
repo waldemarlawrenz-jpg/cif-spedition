@@ -35,6 +35,9 @@ struct AuftragBefehle: Commands {
             Button("Bestehende Aufträge importieren …") {
                 NotificationCenter.default.post(name: .cifImport, object: nil)
             }
+            Button("Kunden aus sevDesk importieren …") {
+                NotificationCenter.default.post(name: .cifKundenImport, object: nil)
+            }
         }
         CommandMenu("Auftrag") {
             if let a = auftrag {

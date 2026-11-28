@@ -99,6 +99,7 @@ extension Notification.Name {
     static let cifNeuerAuftrag = Notification.Name("cifNeuerAuftrag")
     static let cifImport = Notification.Name("cifImport")
     static let cifSchnellsuche = Notification.Name("cifSchnellsuche")
+    static let cifKundenImport = Notification.Name("cifKundenImport")
 }
 
 struct ContentView: View {
@@ -173,6 +174,11 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: .cifSchnellsuche)) { _ in
             schnellsuche = true
         }
+        .onReceive(NotificationCenter.default.publisher(for: .cifKundenImport)) { _ in
+            bereich = .partner
+            // erst nach dem Neuzeichnen, weil der Import mit der Dateiauswahl beginnt
+            DispatchQueue.main.async { kundenImportieren() }
+        }
         .sheet(isPresented: $schnellsuche) {
             Schnellsuche { a in
                 bereich = .auftraege
@@ -229,6 +235,22 @@ struct ContentView: View {
                 .frame(minWidth: 400, maxWidth: .infinity)
             }
         }
+    }
+
+    /// Kunden aus dem Kontakte-Export von sevDesk übernehmen (Menü „Ablage“)
+    private func kundenImportieren() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Importieren"
+        panel.message = "Die Kontakte-Datei aus sevDesk wählen (in sevDesk: Kontakte › Exportieren › CSV (Excel))."
+        panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Downloads")
+        guard panel.runModal() == .OK, let datei = panel.url else { return }
+        let alert = NSAlert()
+        alert.messageText = "Kunden aus sevDesk"
+        alert.informativeText = AuftragsImport.kundenImportieren(aus: datei, in: context)
+        alert.runModal()
     }
 
     /// Liste links, der gewählte Auftrag rechts

@@ -1,0 +1,7 @@
+# Kundendaten und Exporte gehören nicht ins Repository
+*.csv
+*.xlsx
+.DS_Store
+build/
+.build/
+*.dmg
