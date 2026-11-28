@@ -49,7 +49,7 @@ struct AuftragListe: View {
                 && (suche.isEmpty || [a.nummer, a.kunde?.name ?? "", a.abholort, a.zielort, a.kundenReferenz,
                                       a.blNummer, a.containerNummer, a.bookingNummer, a.zNummer, a.trucker?.name ?? "",
                                       a.trucker2?.name ?? "", a.schiff, a.containertyp, a.frachtfuehrer?.name ?? "",
-                                      a.ladestelle?.name ?? "", a.abgangshafen,
+                                      a.ladestelle?.name ?? "", a.abgangshafen, a.agent?.name ?? "", a.agentReferenz,
                                       (a.kunde?.kundennummer ?? 0) > 0 ? String(a.kunde?.kundennummer ?? 0) : ""]
                     .joined(separator: " ")
                     .localizedCaseInsensitiveContains(suche))
@@ -137,7 +137,7 @@ struct AuftragListe: View {
             GeometryReader { geo in
             let zeilen = ansichtRaw == "zeilen"
             // Zeilen: je nach Breite mehr oder weniger Spalten (3 = alle)
-            let stufe = geo.size.width >= 1010 ? 3 : (geo.size.width >= 860 ? 2 : 1)
+            let stufe = geo.size.width >= 1060 ? 3 : (geo.size.width >= 860 ? 2 : 1)
             List(selection: $auswahl) {
                 if zeilen {
                     Section {
@@ -359,7 +359,7 @@ struct AuftragListe: View {
 
 private enum Spalte {
     static let nr: CGFloat = 110
-    static let kunde: CGFloat = 140
+    static let kunde: CGFloat = 190
     static let route: CGFloat = 140
     static let nummern: CGFloat = 390
     static let naechster: CGFloat = 180
@@ -404,16 +404,14 @@ struct AuftragTabellenZeile: View {
         HStack(spacing: 12) {
             nummer
             if stufe >= 3 {
-                Text(auftrag.kunde?.name ?? "–")
-                    .lineLimit(1)
+                kundeMitRef
                     .frame(width: Spalte.kunde, alignment: .leading)
                 Text(mitDatum ? auftrag.kurzzeile : auftrag.kurzzeileOhneDatum)
                     .lineLimit(1)
                     .foregroundStyle(.secondary)
                     .frame(minWidth: Spalte.route, maxWidth: .infinity, alignment: .leading)
             } else {
-                Text(auftrag.kunde?.name ?? "–")
-                    .lineLimit(1)
+                kundeMitRef
                     .frame(minWidth: 80, maxWidth: .infinity, alignment: .leading)
                     .help(mitDatum ? auftrag.kurzzeile : auftrag.kurzzeileOhneDatum)
             }
@@ -439,6 +437,20 @@ struct AuftragTabellenZeile: View {
                 .foregroundStyle(auftrag.bcFehlt ? Color.red : Color.primary)
         }
         .frame(width: Spalte.nr, alignment: .leading)
+    }
+
+    /// Kunde und dahinter die Auftragsnummer des Kunden
+    private var kundeMitRef: some View {
+        HStack(spacing: 6) {
+            Text(auftrag.kunde?.name ?? "–").lineLimit(1)
+            if !auftrag.kundenReferenz.isEmpty {
+                Text(auftrag.kundenReferenz)
+                    .font(.callout.monospaced())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .help("Auftragsnummer des Kunden")
+            }
+        }
     }
 
     private var naechster: some View {
@@ -508,6 +520,13 @@ struct AuftragZeile: View {
                     .font(.headline)
                     .foregroundStyle(auftrag.kunde == nil ? Color.secondary : Color.primary)
                     .lineLimit(1)
+                if !auftrag.kundenReferenz.isEmpty {
+                    Text("Ref. \(auftrag.kundenReferenz)")
+                        .font(.callout.monospaced())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .help("Auftragsnummer des Kunden")
+                }
                 if !auftrag.reedereiKurz.isEmpty {
                     Text(auftrag.reedereiKurz)
                         .font(.headline)
