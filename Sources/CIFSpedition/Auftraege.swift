@@ -301,11 +301,13 @@ struct AuftragListe: View {
 
 private enum Spalte {
     static let nr: CGFloat = 116
-    static let kunde: CGFloat = 160
+    static let kunde: CGFloat = 140
     static let route: CGFloat = 150
     static let container: CGFloat = 116
     static let bc: CGFloat = 116
-    static let fortschritt: CGFloat = 120
+    /// BC- und Container-Feld zum direkten Eintragen
+    static let nummern: CGFloat = 350
+    static let fortschritt: CGFloat = 110
     static let naechster: CGFloat = 180
     static let wer: CGFloat = 76
 }
@@ -316,13 +318,14 @@ struct TabellenKopf: View {
             HStack(spacing: 12) {
                 t("Auftrag", Spalte.nr); t("Kunde", Spalte.kunde)
                 t("Route", Spalte.route).frame(maxWidth: .infinity, alignment: .leading)
-                t("Container", Spalte.container); t("BC", Spalte.bc)
-                t("Fortschritt", Spalte.fortschritt); t("Als Nächstes", Spalte.naechster); t("Wer", Spalte.wer)
+                t("BC / Container", Spalte.nummern)
+                t("Fortschritt", Spalte.fortschritt); t("Als Nächstes", Spalte.naechster)
             }
             HStack(spacing: 12) {
                 t("Auftrag", Spalte.nr); t("Kunde", Spalte.kunde)
-                t("Route", Spalte.route).frame(maxWidth: .infinity, alignment: .leading)
-                t("Fortschritt", Spalte.fortschritt); t("Als Nächstes", Spalte.naechster)
+                t("BC / Container", Spalte.nummern)
+                t("Als Nächstes", Spalte.naechster)
+                Spacer(minLength: 0)
             }
             EmptyView()
         }
@@ -342,26 +345,14 @@ struct AuftragTabellenZeile: View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 12) {
                 nummer; kunde; route
-                mono(auftrag.containerNummer, Spalte.container)
-                if auftrag.bcFehlt {
-                    Label("BC fehlt", systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(Color.red, in: Capsule())
-                        .frame(width: Spalte.bc, alignment: .leading)
-                } else {
-                    mono(auftrag.bookingNummer, Spalte.bc)
-                }
+                nummernFelder
                 fortschritt; naechster
-                Text(auftrag.letzterSchritt?.eintrag.anzeigeName ?? "")
-                    .lineLimit(1)
-                    .foregroundStyle(.secondary)
-                    .frame(width: Spalte.wer, alignment: .leading)
             }
             HStack(spacing: 12) {
-                nummer; kunde; route; fortschritt; naechster
+                nummer; kunde
+                nummernFelder
+                naechster
+                Spacer(minLength: 0)
             }
             AuftragZeile(auftrag: auftrag)
         }
@@ -370,6 +361,12 @@ struct AuftragTabellenZeile: View {
         .background(auftrag.bcFehlt ? Color.red.opacity(0.10) : Color.clear,
                     in: RoundedRectangle(cornerRadius: 6))
         .help(auftrag.bcFehlt ? "BC von der Reederei fehlt noch" : "")
+    }
+
+    /// BC und Container direkt in der Tabelle eintragen – Schritte haken sich automatisch ab
+    private var nummernFelder: some View {
+        SchnellNummern(auftrag: auftrag)
+            .frame(width: Spalte.nummern, alignment: .leading)
     }
 
     private var nummer: some View {
