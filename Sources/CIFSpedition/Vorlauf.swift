@@ -1,0 +1,498 @@
+import SwiftUI
+import SwiftData
+import AppKit
+
+// MARK: - Buchung, Schiffsdaten, Vorlauf (Rundlauf / Halblauf) und die Mails dazu
+
+/// Welcher Teil des Vorlaufs an einen Trucker geht
+enum Lauf {
+    case rund, hin, rueck
+
+    var titel: String {
+        switch self {
+        case .rund: return "Rundlauf"
+        case .hin: return "Hinlauf (Leercontainer → Ladestelle)"
+        case .rueck: return "Rücklauf (Ladestelle → Terminal)"
+        }
+    }
+}
+
+enum Containertypen {
+    static let alle = [
+        "20' DV (20GP)", "40' DV (40GP)", "40' HC (40HQ)", "45' HC (45HQ)",
+        "20' Reefer (20RF)", "40' Reefer HC (40RH)", "40' NOR (Non-Operating Reefer)",
+        "20' Open Top (20OT)", "40' Open Top (40OT)", "40' Open Top HC",
+        "20' Flat Rack (20FR)", "40' Flat Rack (40FR)", "40' Flat Rack HC",
+        "20' Platform (20PL)", "40' Platform (40PL)",
+        "20' Tank (20TK)", "20' Bulk", "40' HC Pallet Wide"
+    ]
+}
+
+extension Date {
+    /// false = Datum noch nicht eingetragen (gespeichert als distantPast)
+    var istGesetzt: Bool { self > Date(timeIntervalSinceReferenceDate: 0) }
+}
+
+extension Auftrag {
+    /// Vorlauf komplett vergeben: Rundlauf = ein Trucker, Halblauf = beide Läufe
+    var truckerKomplett: Bool {
+        if halblauf && transportart != .lkw { return trucker != nil && trucker2 != nil }
+        return trucker != nil
+    }
+
+    /// Halblauf, aber erst einer der beiden Läufe vergeben
+    var vorlaufHalb: Bool {
+        halblauf && transportart != .lkw && ((trucker == nil) != (trucker2 == nil))
+    }
+
+    /// Text für "Als Nächstes" in Liste und Wochenplan
+    var naechsterText: String {
+        guard let n = naechsterSchritt else { return "Alles erledigt" }
+        if n.id == "trucker" && vorlaufHalb {
+            return trucker == nil ? "Halblauf: Hinlauf fehlt" : "Halblauf: Rücklauf fehlt"
+        }
+        return n.titel
+    }
+
+    var containerText: String {
+        guard !containertyp.isEmpty else { return "" }
+        return containerAnzahl > 1 ? "\(containerAnzahl) × \(containertyp)" : containertyp
+    }
+
+    var schiffText: String {
+        guard !schiff.isEmpty else { return "" }
+        return reise.isEmpty ? schiff : "\(schiff) / \(reise)"
+    }
+}
+
+// MARK: - Bausteine
+
+/// Datum, das auch leer sein darf (ETD, ETA, Closing)
+struct OptionalDatum: View {
+    @Binding var datum: Date
+    var mitUhrzeit = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if datum.istGesetzt {
+                DatePicker("Datum", selection: $datum,
+                           displayedComponents: mitUhrzeit ? [.date, .hourAndMinute] : [.date])
+                    .datePickerStyle(.field)
+                    .labelsHidden()
+                    .fixedSize()
+                Button {
+                    datum = .distantPast
+                } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
+                }
+                .buttonStyle(.borderless)
+                .help("Datum entfernen")
+            } else {
+                Button("Datum eintragen") {
+                    datum = Calendar.current.startOfDay(for: Date())
+                }
+            }
+        }
+    }
+}
+
+private func feldBox<Inhalt: View>(_ titel: String, @ViewBuilder _ inhalt: () -> Inhalt) -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+        Text(titel)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        inhalt()
+    }
+    .frame(minWidth: 140, maxWidth: .infinity, alignment: .leading)
+}
+
+private func gruppe<Inhalt: View>(_ titel: String, _ symbol: String,
+                                  @ViewBuilder _ inhalt: () -> Inhalt) -> some View {
+    let felder = inhalt()
+    return VStack(alignment: .leading, spacing: 8) {
+        Label(titel, systemImage: symbol)
+            .font(.subheadline.weight(.semibold))
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 12) { felder }
+            VStack(alignment: .leading, spacing: 8) { felder }
+        }
+    }
+    .padding(10)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.07)))
+}
+
+private func eingabe(_ platzhalter: String, _ wert: Binding<String>) -> some View {
+    TextField(platzhalter, text: wert)
+        .textFieldStyle(.roundedBorder)
+        .labelsHidden()
+}
+
+struct ContainertypWahl: View {
+    @Bindable var auftrag: Auftrag
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Picker("Containertyp", selection: $auftrag.containertyp) {
+                Text("– bitte wählen –").tag("")
+                ForEach(Containertypen.alle, id: \.self) { t in
+                    Text(t).tag(t)
+                }
+                if !auftrag.containertyp.isEmpty, !Containertypen.alle.contains(auftrag.containertyp) {
+                    Text(auftrag.containertyp).tag(auftrag.containertyp)
+                }
+            }
+            .labelsHidden()
+            Stepper("\(auftrag.containerAnzahl) ×", value: $auftrag.containerAnzahl, in: 1...99)
+                .fixedSize()
+                .help("Anzahl Container")
+        }
+    }
+}
+
+// MARK: - Schritt „Bei Reederei gebucht“: Buchung und Schiffsdaten
+
+struct BuchungFelder: View {
+    @Bindable var auftrag: Auftrag
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            gruppe("Buchung", "doc.text") {
+                feldBox("Reederei") {
+                    AdressWahl(rolle: .frachtfuehrer, auswahl: $auftrag.frachtfuehrer, weitereRollen: [.agent, .sonstige])
+                }
+                feldBox("Booking-Nummer (BC)") {
+                    eingabe("z. B. 6401234567", $auftrag.bookingNummer)
+                        .onSubmit { auftrag.automatischeSchritte() }
+                }
+                feldBox("Container") { ContainertypWahl(auftrag: auftrag) }
+            }
+            gruppe("Schiff", "ferry") {
+                feldBox("Schiff") { SchiffWahl(name: $auftrag.schiff, reederei: auftrag.frachtfuehrer) }
+                feldBox("Reise") { eingabe("Voyage", $auftrag.reise) }
+                feldBox("ETD") { OptionalDatum(datum: $auftrag.etd) }
+                feldBox("ETA") { OptionalDatum(datum: $auftrag.eta) }
+            }
+            gruppe("Häfen & Closing", "clock") {
+                feldBox("Abgangshafen") { eingabe("z. B. Hamburg", $auftrag.abholort) }
+                feldBox("Bestimmungshafen") { eingabe("z. B. Shanghai", $auftrag.zielort) }
+                feldBox("Closing (Terminal)") { OptionalDatum(datum: $auftrag.closing, mitUhrzeit: true) }
+            }
+        }
+    }
+}
+
+// MARK: - Schritt „Vorlauf gebucht“: Rundlauf oder Halblauf
+
+struct VorlaufFelder: View {
+    @Environment(\.modelContext) private var context
+    @Bindable var auftrag: Auftrag
+    @Query(sort: \Partner.name) private var partner: [Partner]
+    @State private var neuerTruckerFuer = 0
+
+    private var truckerListe: [Partner] { partner.filter { $0.rolle == .trucker } }
+    private var mitContainer: Bool { auftrag.transportart == .seeFCL || auftrag.transportart == .kombiniert }
+    private var zug: Bool { auftrag.vorlaufZug && auftrag.transportart != .lkw }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if auftrag.transportart != .lkw {
+                HStack(spacing: 12) {
+                    Picker("Lauf", selection: $auftrag.halblauf) {
+                        Text("Rundlauf").tag(false)
+                        Text("Halblauf (2 Trucker)").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    Picker("Per", selection: $auftrag.vorlaufZug) {
+                        Label("Truck", systemImage: "truck.box").tag(false)
+                        Label("Zug", systemImage: "tram").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    Spacer(minLength: 0)
+                }
+            }
+
+            if auftrag.halblauf && auftrag.transportart != .lkw {
+                truckerZeile("Hinlauf: Leercontainer → Ladestelle", auswahl: $auftrag.trucker, nr: 1, lauf: .hin)
+                truckerZeile("Rücklauf: Ladestelle → Terminal", auswahl: $auftrag.trucker2, nr: 2, lauf: .rueck)
+                if auftrag.vorlaufHalb {
+                    Label("Erst ein Lauf vergeben – der Vorlauf ist halb gebucht.", systemImage: "circle.lefthalf.filled")
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(.orange)
+                }
+            } else {
+                truckerZeile(zug ? "Bahn / Operateur" : "Trucker (Rundlauf)", auswahl: $auftrag.trucker, nr: 1, lauf: .rund)
+            }
+
+            if mitContainer {
+                gruppe("Leercontainer abholen", "shippingbox") {
+                    feldBox("Leerdepot") { AdressWahl(rolle: .leerdepot, auswahl: $auftrag.leerdepot) }
+                    feldBox("Pick-up-Referenz") { eingabe("Referenz", $auftrag.pickupReferenz) }
+                    feldBox("Containertyp") { ContainertypWahl(auftrag: auftrag) }
+                }
+            }
+            gruppe("Laden", "arrow.down.to.line") {
+                feldBox("Ladestelle") {
+                    AdressWahl(rolle: .ladestelle, auswahl: $auftrag.ladestelle, zusatz: auftrag.kunde)
+                }
+                feldBox("Lade-Referenz") { eingabe("Referenz", $auftrag.ladeReferenz) }
+                feldBox("Ladetermin") {
+                    DatePicker("Ladetermin", selection: $auftrag.abholdatum, displayedComponents: [.date, .hourAndMinute])
+                        .datePickerStyle(.field)
+                        .labelsHidden()
+                        .fixedSize()
+                }
+            }
+            if mitContainer {
+                gruppe("Voll abgeben", "arrow.up.to.line") {
+                    feldBox("Abgabeterminal") { AdressWahl(rolle: .terminal, auswahl: $auftrag.abgabeTerminal) }
+                    feldBox("Abgabe-Referenz") { eingabe("Referenz", $auftrag.abgabeReferenz) }
+                    feldBox("Closing") { OptionalDatum(datum: $auftrag.closing, mitUhrzeit: true) }
+                }
+            }
+        }
+        .sheet(isPresented: Binding(get: { neuerTruckerFuer != 0 }, set: { if !$0 { neuerTruckerFuer = 0 } })) {
+            NeuerTruckerSheet { t in
+                context.insert(t)
+                if neuerTruckerFuer == 2 { auftrag.trucker2 = t } else { auftrag.trucker = t }
+                try? context.save()
+            }
+        }
+    }
+
+    private func truckerZeile(_ titel: String, auswahl: Binding<Partner?>, nr: Int, lauf: Lauf) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(titel)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                Image(systemName: auswahl.wrappedValue == nil ? "circle" : "checkmark.circle.fill")
+                    .foregroundStyle(auswahl.wrappedValue == nil ? Color.secondary : Color.green)
+                Picker("Trucker", selection: auswahl) {
+                    Text("– noch nicht vergeben –").tag(nil as Partner?)
+                    ForEach(truckerListe) { t in
+                        Text(t.ort.isEmpty ? t.name : "\(t.name) · \(t.ort)").tag(t as Partner?)
+                    }
+                }
+                .labelsHidden()
+                Button {
+                    neuerTruckerFuer = nr
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .help("Neuen Trucker anlegen")
+                Button {
+                    AuftragsMail.trucker(auftrag, lauf: lauf)
+                } label: {
+                    Label("Auftrag senden …", systemImage: "envelope")
+                }
+                .help("\(lauf.titel) per Mail an den Trucker")
+            }
+        }
+    }
+}
+
+// MARK: - Mails an Kunden und Trucker
+
+enum AuftragsMail {
+    /// Öffnet in Apple Mail eine fertige Mail – sie wird erst verschickt, wenn man auf Senden klickt
+    static func oeffnen(an empfaenger: String, betreff: String, text: String) {
+        let liste = empfaenger.split(whereSeparator: { $0 == "," || $0 == ";" || $0 == " " })
+            .map(String.init)
+            .filter { !$0.isEmpty }
+        if let dienst = NSSharingService(named: .composeEmail) {
+            dienst.recipients = liste
+            dienst.subject = betreff
+            if dienst.canPerform(withItems: [text]) {
+                dienst.perform(withItems: [text])
+                return
+            }
+        }
+        var teile = URLComponents()
+        teile.scheme = "mailto"
+        teile.path = liste.joined(separator: ",")
+        teile.queryItems = [URLQueryItem(name: "subject", value: betreff), URLQueryItem(name: "body", value: text)]
+        if let url = teile.url { NSWorkspace.shared.open(url) }
+    }
+
+    private static func zeilen(_ paare: [(String, String)]) -> String {
+        paare.filter { !$0.1.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            .map { "\($0.0): \($0.1)" }
+            .joined(separator: "\n")
+    }
+
+    /// Ein Block mit Überschrift, nur wenn etwas drinsteht
+    private static func block(_ titel: String, _ paare: [(String, String)]) -> String {
+        let inhalt = zeilen(paare)
+        return inhalt.isEmpty ? "" : "\(titel.uppercased())\n\(inhalt)"
+    }
+
+    private static func adresse(_ p: Partner?, einzeilig: Bool = false) -> String {
+        guard let p else { return "" }
+        let teile = [p.name, p.strasse, p.plzOrt, p.land == "Deutschland" ? "" : p.land,
+                     p.ansprechpartner.isEmpty ? "" : "Ansprechpartner: \(p.ansprechpartner)",
+                     p.telefon.isEmpty ? "" : "Tel. \(p.telefon)"]
+            .filter { !$0.isEmpty }
+        return teile.joined(separator: einzeilig ? ", " : "\n    ")
+    }
+
+    private static func datum(_ d: Date, uhrzeit: Bool = false) -> String {
+        guard d.istGesetzt else { return "" }
+        return uhrzeit ? "\(d.deutsch) \(d.uhrzeit)" : d.deutsch
+    }
+
+    private static func ware(_ a: Auftrag) -> [(String, String)] {
+        var packstuecke = ""
+        if a.gesamtAnzahl > 0 {
+            packstuecke = "\(a.gesamtAnzahl) Stück · \(a.gesamtGewicht.zahl(1)) kg · \(a.gesamtVolumen.zahl(3)) m³"
+        }
+        return [
+            ("Ware", a.warenbeschreibung),
+            ("Packstücke", packstuecke),
+            ("Gefahrgut", a.gefahrgut ? "JA" : "")
+        ]
+    }
+
+    private static func gruss(_ firma: Firma) -> String {
+        let name = Team.aktuell
+        return ["Mit freundlichen Grüßen", "", name, firma.name, firma.absenderzeile,
+                firma.telefon.isEmpty ? "" : "Tel. \(firma.telefon)", firma.email]
+            .enumerated()
+            .filter { $0.offset == 1 || !$0.element.isEmpty }
+            .map { $0.element }
+            .joined(separator: "\n")
+    }
+
+    private static func schiffsdaten(_ a: Auftrag) -> [(String, String)] {
+        [
+            (a.transportart == .luft ? "Airline" : "Reederei", a.frachtfuehrer?.name ?? ""),
+            ("Booking-Nr.", a.bookingNummer),
+            ("Schiff / Reise", a.schiffText),
+            ("Abgangshafen", a.abholort),
+            ("Bestimmungshafen", a.zielort),
+            ("ETD", datum(a.etd)),
+            ("ETA", datum(a.eta)),
+            ("Closing", datum(a.closing, uhrzeit: true))
+        ]
+    }
+
+    static func kunde(_ a: Auftrag) {
+        let firma = Firma.aktuell
+        let ref = a.kundenReferenz.isEmpty ? "" : " / Ihre Ref. \(a.kundenReferenz)"
+        let teile = [
+            block("Sendung", [
+                ("Unsere Auftragsnummer", a.nummer),
+                ("Ihre Referenz", a.kundenReferenz),
+                ("Transport", "\(a.transportart.rawValue) (\(a.richtung.rawValue))"),
+                ("Incoterm", a.incoterm),
+                ("Container", a.containerText),
+                ("Container-Nr.", a.containerNummer)
+            ]),
+            block("Verladung", [
+                ("Ladetermin", "\(a.abholdatum.deutsch) \(a.abholdatum.uhrzeit)"),
+                ("Ladestelle", adresse(a.ladestelle, einzeilig: true)),
+                ("Lade-Referenz", a.ladeReferenz)
+            ]),
+            block("Schiff", schiffsdaten(a)),
+            block("Ware", ware(a))
+        ].filter { !$0.isEmpty }.joined(separator: "\n\n")
+
+        let text = """
+        Sehr geehrte Damen und Herren,
+
+        vielen Dank für Ihren Auftrag. Hiermit bestätigen wir Ihnen folgende Sendung:
+
+        \(teile)
+
+        Bei Fragen oder Änderungen melden Sie sich bitte jederzeit.
+
+        \(gruss(firma))
+        """
+        oeffnen(an: a.kunde?.email ?? "", betreff: "Auftragsbestätigung \(a.nummer)\(ref)", text: text)
+        // Abhaken: Bestätigung an den Kunden ist raus
+        if a.ablauf.contains(where: { $0.id == "bcKunde" }), !a.istErledigt("bcKunde") {
+            a.setzeSchritt("bcKunde", erledigt: true)
+        }
+    }
+
+    /// Transportauftrag an den Trucker – ohne Angabe: Rundlauf bzw. Hinlauf bei Halblauf
+    static func trucker(_ a: Auftrag, lauf: Lauf? = nil) {
+        let firma = Firma.aktuell
+        let l: Lauf = lauf ?? (a.halblauf && a.transportart != .lkw ? Lauf.hin : Lauf.rund)
+        let empfaenger = l == .rueck ? a.trucker2 : a.trucker
+        let zug = a.vorlaufZug && a.transportart != .lkw
+
+        let leer = block("1. Leercontainer abholen", [
+            ("Leerdepot", adresse(a.leerdepot)),
+            ("Pick-up-Referenz", a.pickupReferenz),
+            ("Containertyp", a.containerText),
+            ("Reederei", a.frachtfuehrer?.name ?? ""),
+            ("Booking-Nr.", a.bookingNummer)
+        ])
+        let laden = block(l == .rueck ? "1. Beladenen Container abholen" : "2. Laden", [
+            ("Ladestelle", a.ladestelle == nil ? a.absender : adresse(a.ladestelle)),
+            ("Lade-Referenz", a.ladeReferenz),
+            (l == .rueck ? "Abholung ab" : "Ladetermin", "\(a.abholdatum.deutsch) \(a.abholdatum.uhrzeit)"),
+            ("Container-Nr.", l == .rueck ? a.containerNummer : "")
+        ])
+        let abgabe = block(l == .rueck ? "2. Voll abgeben" : "3. Voll abgeben", [
+            ("Abgabeterminal", adresse(a.abgabeTerminal)),
+            ("Abgabe-Referenz", a.abgabeReferenz),
+            ("Schiff / Reise", a.schiffText),
+            ("Reederei", a.frachtfuehrer?.name ?? ""),
+            ("Booking-Nr.", l == .rueck ? a.bookingNummer : ""),
+            ("Closing", datum(a.closing, uhrzeit: true)),
+            ("Zoll (MRN)", a.zNummer)
+        ])
+        let lkw = block("Transport", [
+            ("Abholort", a.abholort),
+            ("Ziel", a.zielort),
+            ("Entladestelle", a.empfaenger),
+            ("Zustellung bis", a.transportart == .lkw ? a.zustelldatum.deutsch : "")
+        ])
+
+        var teile: [String]
+        switch l {
+        case .rund: teile = [leer, laden, abgabe]
+        case .hin: teile = [leer, laden]
+        case .rueck: teile = [laden, abgabe]
+        }
+        if a.transportart == .lkw || a.transportart == .luft { teile = [laden, lkw] }
+        teile.append(block("Ware", ware(a)))
+        let inhalt = teile.filter { !$0.isEmpty }.joined(separator: "\n\n")
+
+        let art = zug ? "Bahntransport" : "Transport"
+        let hinweis: String
+        switch l {
+        case .rund: hinweis = "hiermit beauftragen wir Sie mit folgendem \(art) (Rundlauf):"
+        case .hin: hinweis = "hiermit beauftragen wir Sie mit folgendem \(art) (Halblauf: Leercontainer zur Ladestelle, dort abstellen):"
+        case .rueck: hinweis = "hiermit beauftragen wir Sie mit folgendem \(art) (Halblauf: beladenen Container von der Ladestelle zum Terminal):"
+        }
+
+        let text = """
+        Hallo,
+
+        \(hinweis)
+
+        Auftragsnummer (bitte auf allen Papieren und der Rechnung angeben): \(a.nummer)
+
+        \(inhalt)
+
+        Bitte bestätigen Sie den Auftrag kurz per Mail.
+
+        \(gruss(firma))
+        """
+        let betreffLauf: String
+        switch l {
+        case .rund: betreffLauf = "Transportauftrag"
+        case .hin: betreffLauf = "Transportauftrag Hinlauf"
+        case .rueck: betreffLauf = "Transportauftrag Rücklauf"
+        }
+        oeffnen(an: empfaenger?.email ?? "",
+                betreff: "\(betreffLauf) \(a.nummer) · Ladetermin \(a.abholdatum.deutsch)", text: text)
+    }
+}
