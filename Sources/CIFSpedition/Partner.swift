@@ -13,7 +13,7 @@ struct PartnerListe: View {
     private var gefiltert: [Partner] {
         partner.filter { p in
             (rolleFilter == nil || p.rolle == rolleFilter) &&
-            (suche.isEmpty || [p.name, p.ort, p.land, p.ansprechpartner, p.email]
+            (suche.isEmpty || [p.name, p.ort, p.land, p.ansprechpartner, p.email, p.kundennummer > 0 ? "\(p.kundennummer)" : ""]
                 .joined(separator: " ")
                 .localizedCaseInsensitiveContains(suche))
         }
@@ -22,7 +22,13 @@ struct PartnerListe: View {
     var body: some View {
         List(gefiltert, selection: $auswahl) { p in
             VStack(alignment: .leading, spacing: 2) {
-                Text(p.name.isEmpty ? "Neuer Partner" : p.name).font(.headline)
+                HStack(spacing: 6) {
+                    if p.rolle == .kunde, p.kundennummer > 0 {
+                        Text("\(p.kundennummer)").monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    Text(p.name.isEmpty ? "Neuer Partner" : p.name)
+                }
+                .font(.headline)
                 HStack {
                     Text(p.rolle.rawValue)
                     if !p.ort.isEmpty { Text("· \(p.ort)") }
@@ -75,6 +81,7 @@ struct PartnerListe: View {
         let p = Partner(name: "", rolle: rolle)
         context.insert(p)
         try? context.save()
+        Kundennummern.vergeben(context)
         auswahl = p.persistentModelID
     }
 }
@@ -86,6 +93,9 @@ struct PartnerDetail: View {
         Form {
             Section("Stammdaten") {
                 TextField("Firmenname", text: $partner.name)
+                if partner.rolle == .kunde {
+                    TextField("Kundennummer", value: $partner.kundennummer, format: .number.grouping(.never))
+                }
                 Picker("Rolle", selection: $partner.rolle) {
                     ForEach(PartnerRolle.allCases) { Text($0.rawValue).tag($0) }
                 }
