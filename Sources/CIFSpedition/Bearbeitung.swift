@@ -65,6 +65,8 @@ struct SchrittVorlage: Identifiable, Hashable {
     var hinweis: String = "Notiz"
     /// Status, auf den der Auftrag gesetzt wird, sobald dieser Schritt erledigt ist
     var status: AuftragStatus? = nil
+    /// Kleinere Punkte, die zu diesem Schritt gehören (als Häkchen in der Karte)
+    var unterpunkte: [Unterpunkt] = []
 
     var kategorie: SchrittKategorie {
         switch id {
@@ -76,54 +78,61 @@ struct SchrittVorlage: Identifiable, Hashable {
     }
 }
 
+/// Kleiner Punkt innerhalb eines Schritts (z. B. „BC an Kunden geschickt“)
+struct Unterpunkt: Identifiable, Hashable {
+    let id: String
+    let titel: String
+}
+
 enum Ablauf {
+    // Ein Schritt je Status – Kleinigkeiten sind Unterpunkte (gleiche IDs wie früher, alte Haken bleiben erhalten)
     static let see: [SchrittVorlage] = [
-        .init(id: "auftrag", titel: "Auftrag vom Kunden erhalten", symbol: "tray.and.arrow.down"),
-        .init(id: "reederei", titel: "Bei Reederei gebucht (BC erhalten)", symbol: "ferry",
-              hinweis: "Reederei / BC-Nr.", status: .gebuchtReeder),
-        .init(id: "bcKunde", titel: "BC an Kunden geschickt", symbol: "paperplane"),
-        .init(id: "trucker", titel: "Trucker gebucht", symbol: "truck.box", hinweis: "Trucker / Ladetermin",
+        .init(id: "auftrag", titel: "Auftrag erfasst", symbol: "tray.and.arrow.down"),
+        .init(id: "reederei", titel: "Bei Reederei gebucht", symbol: "ferry",
+              hinweis: "Reederei / BC-Nr.", status: .gebuchtReeder,
+              unterpunkte: [.init(id: "bcKunde", titel: "BC an Kunden geschickt")]),
+        .init(id: "trucker", titel: "Vorlauf gebucht", symbol: "truck.box", hinweis: "Trucker / Ladetermin",
               status: .gebuchtTrucker),
-        .init(id: "verladung", titel: "Container geladen / am Terminal", symbol: "shippingbox", status: .geladen),
-        .init(id: "zoll", titel: "Zoll / Ausfuhr erledigt", symbol: "checkmark.seal", hinweis: "MRN / Z-Nr.",
-              status: .zolldocs),
-        .init(id: "si", titel: "SI & VGM an Reederei geschickt", symbol: "doc.text"),
-        .init(id: "blEntwurf", titel: "BL-Entwurf geprüft & freigegeben", symbol: "doc.text.magnifyingglass"),
-        .init(id: "verschifft", titel: "Container verschifft", symbol: "water.waves",
-              hinweis: "Schiff / Abfahrt"),
-        .init(id: "bl", titel: "BL an Kunden geschickt", symbol: "envelope", hinweis: "Original / Seaway / Telex",
-              status: .blVersendet),
-        .init(id: "rechnung", titel: "Rechnung geschrieben", symbol: "eurosign.circle",
-              hinweis: "Rechnungsnr.", status: .abgerechnet),
-        .init(id: "bezahlt", titel: "Zahlung eingegangen", symbol: "banknote")
+        .init(id: "verladung", titel: "Container geladen", symbol: "shippingbox", status: .geladen,
+              unterpunkte: [.init(id: "verschifft", titel: "Container verschifft")]),
+        .init(id: "zoll", titel: "Zolldocs erledigt", symbol: "checkmark.seal", hinweis: "MRN / Z-Nr.",
+              status: .zolldocs,
+              unterpunkte: [.init(id: "si", titel: "SI & VGM an Reederei geschickt")]),
+        .init(id: "bl", titel: "BL versendet", symbol: "envelope", hinweis: "Original / Seaway / Telex",
+              status: .blVersendet,
+              unterpunkte: [.init(id: "blEntwurf", titel: "BL-Entwurf geprüft & freigegeben")]),
+        .init(id: "rechnung", titel: "Abgerechnet", symbol: "eurosign.circle",
+              hinweis: "Rechnungsnr.", status: .abgerechnet,
+              unterpunkte: [.init(id: "bezahlt", titel: "Zahlung eingegangen")])
     ]
 
     static let lkw: [SchrittVorlage] = [
-        .init(id: "auftrag", titel: "Auftrag vom Kunden erhalten", symbol: "tray.and.arrow.down"),
+        .init(id: "auftrag", titel: "Auftrag erfasst", symbol: "tray.and.arrow.down",
+              unterpunkte: [.init(id: "bcKunde", titel: "Auftragsbestätigung an Kunden geschickt")]),
         .init(id: "trucker", titel: "Trucker gebucht", symbol: "truck.box",
               hinweis: "Trucker / Ladetermin", status: .gebuchtTrucker),
-        .init(id: "bcKunde", titel: "Auftragsbestätigung an Kunden geschickt", symbol: "paperplane"),
-        .init(id: "zoll", titel: "Zoll erledigt (falls nötig)", symbol: "checkmark.seal", hinweis: "MRN / T1",
+        .init(id: "zoll", titel: "Zolldocs erledigt", symbol: "checkmark.seal", hinweis: "MRN / T1",
               status: .zolldocs),
-        .init(id: "abgeholt", titel: "Ware abgeholt", symbol: "shippingbox", status: .geladen),
-        .init(id: "zugestellt", titel: "Zugestellt / CMR zurück", symbol: "checkmark.circle"),
-        .init(id: "rechnung", titel: "Rechnung geschrieben", symbol: "eurosign.circle",
-              hinweis: "Rechnungsnr.", status: .abgerechnet),
-        .init(id: "bezahlt", titel: "Zahlung eingegangen", symbol: "banknote")
+        .init(id: "abgeholt", titel: "Ware geladen", symbol: "shippingbox", status: .geladen,
+              unterpunkte: [.init(id: "zugestellt", titel: "Zugestellt / CMR zurück")]),
+        .init(id: "rechnung", titel: "Abgerechnet", symbol: "eurosign.circle",
+              hinweis: "Rechnungsnr.", status: .abgerechnet,
+              unterpunkte: [.init(id: "bezahlt", titel: "Zahlung eingegangen")])
     ]
 
     static let luft: [SchrittVorlage] = [
-        .init(id: "auftrag", titel: "Auftrag vom Kunden erhalten", symbol: "tray.and.arrow.down"),
-        .init(id: "airline", titel: "Bei Airline gebucht", symbol: "airplane", hinweis: "Airline / Flug", status: .gebuchtReeder),
-        .init(id: "bcKunde", titel: "Buchung an Kunden geschickt", symbol: "paperplane"),
+        .init(id: "auftrag", titel: "Auftrag erfasst", symbol: "tray.and.arrow.down"),
+        .init(id: "airline", titel: "Bei Airline gebucht", symbol: "airplane", hinweis: "Airline / Flug",
+              status: .gebuchtReeder,
+              unterpunkte: [.init(id: "bcKunde", titel: "Buchung an Kunden geschickt")]),
         .init(id: "trucker", titel: "Vorlauf gebucht", symbol: "truck.box", hinweis: "Trucker / Termin",
               status: .gebuchtTrucker),
-        .init(id: "zoll", titel: "Zoll / Ausfuhr erledigt", symbol: "checkmark.seal", hinweis: "MRN", status: .zolldocs),
-        .init(id: "awb", titel: "AWB erstellt & an Kunden geschickt", symbol: "envelope", status: .blVersendet),
-        .init(id: "abgeflogen", titel: "Abgeflogen", symbol: "airplane.departure"),
-        .init(id: "rechnung", titel: "Rechnung geschrieben", symbol: "eurosign.circle",
-              hinweis: "Rechnungsnr.", status: .abgerechnet),
-        .init(id: "bezahlt", titel: "Zahlung eingegangen", symbol: "banknote")
+        .init(id: "zoll", titel: "Zolldocs erledigt", symbol: "checkmark.seal", hinweis: "MRN", status: .zolldocs),
+        .init(id: "awb", titel: "AWB versendet", symbol: "envelope", status: .blVersendet,
+              unterpunkte: [.init(id: "abgeflogen", titel: "Abgeflogen")]),
+        .init(id: "rechnung", titel: "Abgerechnet", symbol: "eurosign.circle",
+              hinweis: "Rechnungsnr.", status: .abgerechnet,
+              unterpunkte: [.init(id: "bezahlt", titel: "Zahlung eingegangen")])
     ]
 
     static func vorlagen(fuer art: Transportart) -> [SchrittVorlage] {
@@ -171,10 +180,10 @@ extension Auftrag {
                 let lauf = import_ ? "Nachlauf" : "Vorlauf"
                 return SchrittVorlage(id: v.id, titel: "\(lauf) gebucht (\(vorlaufZug ? "Zug" : "Truck"))",
                                       symbol: vorlaufZug ? "tram" : "truck.box",
-                                      hinweis: v.hinweis, status: v.status)
+                                      hinweis: v.hinweis, status: v.status, unterpunkte: v.unterpunkte)
             case "zoll" where import_:
-                return SchrittVorlage(id: v.id, titel: "Zoll / Einfuhr erledigt", symbol: v.symbol,
-                                      hinweis: v.hinweis, status: v.status)
+                return SchrittVorlage(id: v.id, titel: "Zolldocs Einfuhr erledigt", symbol: v.symbol,
+                                      hinweis: v.hinweis, status: v.status, unterpunkte: v.unterpunkte)
             default:
                 return v
             }
@@ -220,17 +229,7 @@ extension Auftrag {
             s.uebersprungen = nil
             if let notiz, !notiz.isEmpty { s.notiz = notiz }
         }
-        if erledigt {
-            statusNachziehen()
-        } else if let s = ablauf.first(where: { $0.id == id })?.status, s == status {
-            // Haken zurückgenommen → Status auf den letzten erledigten Schritt zurücksetzen
-            let r = Ablauf.statusReihenfolge
-            let ziel = ablauf.filter { istErledigt($0.id) }
-                .compactMap(\.status)
-                .compactMap { r.firstIndex(of: $0) }
-                .max() ?? 0
-            status = r[ziel]
-        }
+        statusBerechnen()
     }
 
     /// Kurzer Inhalt eines Schritts für die einzeilige Anzeige
@@ -268,7 +267,7 @@ extension Auftrag {
             s.automatisch = nil
             s.uebersprungen = true
         }
-        statusNachziehen()
+        statusBerechnen()
     }
 
     func setzeNotiz(_ id: String, _ text: String) {
@@ -316,25 +315,33 @@ extension Auftrag {
                 s.erledigtVon = name
                 s.automatisch = true
             }
-            statusNachziehen()
+            statusBerechnen()
         } else if leer, let s = schritt(id), s.erledigtAm != nil, s.automatisch == true {
             aendern(id) { s in
                 s.erledigtAm = nil
                 s.erledigtVon = ""
                 s.automatisch = nil
             }
+            statusBerechnen()
         }
     }
 
-    /// Status nur vorwärts setzen; storniert/archiviert bleibt unverändert
-    func statusNachziehen() {
+    /// Der Status ergibt sich nur aus den Schritten: höchster erledigter Schritt.
+    /// Storniert und Archiviert bleiben, bis man den Auftrag wieder öffnet.
+    func statusBerechnen() {
+        guard status != .storniert, status != .archiviert else { return }
         let r = Ablauf.statusReihenfolge
-        guard let jetzt = r.firstIndex(of: status) else { return }
         let ziel = ablauf.filter { istErledigt($0.id) }
             .compactMap(\.status)
             .compactMap { r.firstIndex(of: $0) }
-            .max() ?? -1
-        if ziel > jetzt { status = r[ziel] }
+            .max() ?? 0
+        if status != r[ziel] { status = r[ziel] }
+    }
+
+    /// Stornierten oder archivierten Auftrag wieder öffnen
+    func wiederOeffnen() {
+        status = .angelegt
+        statusBerechnen()
     }
 }
 
@@ -342,100 +349,6 @@ extension Date {
     /// 14:05
     var uhrzeit: String {
         formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).locale(deLocale))
-    }
-}
-
-// MARK: - Ansicht im Auftrag
-
-struct BearbeitungSection: View {
-    let auftrag: Auftrag
-    @AppStorage(Team.aktuellSchluessel) private var ich = ""
-    @AppStorage(Einstellung.mitarbeiter.rawValue) private var teamText = Einstellung.mitarbeiter.standard
-
-    private var team: [String] { Team.liste(teamText) }
-
-    var body: some View {
-        Section {
-            Picker("Ich bin", selection: $ich) {
-                Text("– bitte wählen –").tag("")
-                ForEach(team, id: \.self) { Text($0).tag($0) }
-            }
-            if ich.isEmpty {
-                Label("Bitte oben auswählen, wer du bist – dann wird dein Name bei jedem Haken eingetragen.",
-                      systemImage: "exclamationmark.triangle")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-            }
-            ForEach(auftrag.ablauf) { v in
-                SchrittZeile(auftrag: auftrag, vorlage: v, team: team, ich: ich)
-            }
-        } header: {
-            HStack {
-                Text("Bearbeitungsstand")
-                Spacer()
-                Text("\(auftrag.erledigteSchritte) von \(auftrag.ablauf.count) erledigt")
-                    .foregroundStyle(.secondary)
-            }
-        } footer: {
-            Text("Haken setzen = erledigt. Name und Uhrzeit werden automatisch eingetragen, der Auftragsstatus zieht mit. Die Schritte richten sich nach der Transportart.")
-        }
-    }
-}
-
-struct SchrittZeile: View {
-    let auftrag: Auftrag
-    let vorlage: SchrittVorlage
-    let team: [String]
-    let ich: String
-
-    var body: some View {
-        let eintrag = auftrag.schritt(vorlage.id)
-        let erledigt = eintrag?.erledigtAm != nil
-        HStack(alignment: .center, spacing: 10) {
-            Button {
-                auftrag.setzeSchritt(vorlage.id, erledigt: !erledigt, von: ich)
-            } label: {
-                Image(systemName: erledigt ? "checkmark.circle.fill" : "circle")
-                    .font(.title3)
-                    .foregroundStyle(erledigt ? Color.green : Color.secondary)
-            }
-            .buttonStyle(.borderless)
-            .help(erledigt ? "Als offen markieren" : "Als erledigt markieren")
-
-            VStack(alignment: .leading, spacing: 2) {
-                Label(vorlage.titel, systemImage: vorlage.symbol)
-                    .foregroundStyle(erledigt ? Color.secondary : Color.primary)
-                if let eintrag, let am = eintrag.erledigtAm {
-                    Text("\(eintrag.anzeigeName.isEmpty ? "unbekannt" : eintrag.anzeigeName) · \(am.kurz) \(am.uhrzeit)\(eintrag.automatisch == true ? " · automatisch" : "")")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Spacer()
-            // Notizfeld nur beim nächsten Schritt, bei erledigten oder wenn schon etwas drinsteht
-            if erledigt || !(eintrag?.notiz.isEmpty ?? true) || vorlage.id == auftrag.naechsterSchritt?.id {
-                TextField(vorlage.hinweis, text: Binding(
-                    get: { auftrag.schritt(vorlage.id)?.notiz ?? "" },
-                    set: { auftrag.setzeNotiz(vorlage.id, $0) }
-                ))
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 200)
-                .labelsHidden()
-            }
-
-            if erledigt {
-                Menu {
-                    ForEach(team, id: \.self) { name in
-                        Button(name) { auftrag.setzeMitarbeiter(vorlage.id, name) }
-                    }
-                } label: {
-                    Image(systemName: "person.crop.circle")
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .help("Erledigt von … ändern")
-            }
-        }
     }
 }
 
@@ -448,7 +361,7 @@ struct SchrittKurzinfo: View {
             Text("\(auftrag.erledigteSchritte)/\(auftrag.ablauf.count)")
                 .monospacedDigit()
             if let n = auftrag.naechsterSchritt {
-                Text("Als Nächstes: \(n.titel)").lineLimit(1).foregroundStyle(n.kategorie.farbe)
+                Text("Als Nächstes: \(auftrag.naechsterText)").lineLimit(1).foregroundStyle(n.kategorie.farbe)
             } else {
                 Text("Alle Schritte erledigt").foregroundStyle(.green)
             }
