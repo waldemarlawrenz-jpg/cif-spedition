@@ -90,9 +90,12 @@ extension Auftrag {
         return erstes.isEmpty ? nil : erstes
     }
 
+    /// "MSC" bzw. "MSC über Agent XY", wenn über einen Agenten gebucht wurde
     var reedereiKurz: String {
-        guard let n = frachtfuehrer?.name, !n.isEmpty else { return "" }
-        return n.split(separator: " ").first.map(String.init) ?? n
+        let r = frachtfuehrer.map { $0.name.split(separator: " ").first.map(String.init) ?? $0.name } ?? ""
+        guard ueberAgent, let ag = agent, !ag.name.isEmpty else { return r }
+        let a = ag.name.split(separator: " ").first.map(String.init) ?? ag.name
+        return r.isEmpty ? "über \(a)" : "\(r) über \(a)"
     }
 
     /// Mit Ladedatum vorne, z. B. "01.12. · Hamm / POT / 40HQ / RTM ECT"
@@ -238,11 +241,39 @@ struct BuchungFelder: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            gruppe("Buchung", "doc.text") {
+            HStack(spacing: 10) {
+                Picker("Gebucht", selection: $auftrag.ueberAgent) {
+                    Text("Direkt bei der Reederei").tag(false)
+                    Text("Über Agent").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                Spacer(minLength: 8)
+                Button {
+                    AuftragsMail.buchungsanfrage(auftrag)
+                } label: {
+                    Label("Buchungsanfrage senden …", systemImage: "envelope")
+                }
+                .help("Fertige Mail an \(auftrag.ueberAgent ? "den Agenten" : "die Reederei") mit Container, Termin, Häfen und Ware")
+                if let m = auftrag.letzteMail(AuftragsMail.anfrageArt) {
+                    Label("gesendet \(m.am.kurz)", systemImage: "checkmark")
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                        .help("Buchungsanfrage am \(m.am.deutsch) \(m.am.uhrzeit) an \(m.an.isEmpty ? "–" : m.an) (\(m.von))")
+                }
+            }
+            if auftrag.ueberAgent {
+                gruppe("Agent", "person.badge.shield.checkmark") {
+                    feldBox("Agent") { AdressWahl(rolle: .agent, auswahl: $auftrag.agent) }
+                    feldBox("Referenz des Agenten") { eingabe("", $auftrag.agentReferenz) }
+                }
+            }
+            gruppe("Reederei", "doc.text") {
                 feldBox("Reederei") {
                     AdressWahl(rolle: .frachtfuehrer, auswahl: $auftrag.frachtfuehrer, weitereRollen: [.agent, .sonstige])
                 }
-                feldBox("Booking-Nummer (BC)") {
+                feldBox("Booking-Nummer (BC) der Reederei") {
                     eingabe("", $auftrag.bookingNummer)
                         .onSubmit { auftrag.automatischeSchritte() }
                 }
@@ -509,6 +540,44 @@ enum AuftragsMail {
     }
 
     static let containerArt = "Container-Nr."
+    static let anfrageArt = "Buchungsanfrage"
+
+    /// Buchungsanfrage an den Agenten bzw. direkt an die Reederei
+    static func buchungsanfrage(_ a: Auftrag) {
+        let firma = Firma.aktuell
+        let empfaenger = a.ueberAgent ? a.agent : a.frachtfuehrer
+        var gewicht = ""
+        if a.gesamtGewicht > 0 { gewicht = "\(a.gesamtGewicht.zahl(0)) kg" }
+        let teile = [
+            block("Buchungsanfrage", [
+                ("Unsere Referenz", a.nummer),
+                ("Reederei", a.ueberAgent ? (a.frachtfuehrer?.name ?? "") : ""),
+                ("Container", a.containerText),
+                ("Ladetermin", a.abholdatum.deutsch),
+                ("Ladeort", a.ladestelle.map { $0.ort.isEmpty ? $0.name : $0.ort } ?? a.abholort),
+                ("Abgangshafen", a.abgangshafen),
+                ("Bestimmungshafen", a.zielort),
+                ("Schiff / Reise (Wunsch)", a.schiffText),
+                ("Ware", a.warenbeschreibung),
+                ("Gewicht", gewicht),
+                ("Gefahrgut", a.gefahrgut ? "JA" : "")
+            ])
+        ].filter { !$0.isEmpty }.joined(separator: "\n\n")
+
+        let text = """
+        Hallo,
+
+        bitte buchen Sie für uns folgende Sendung und senden Sie uns die Buchungsbestätigung (BC) zu:
+
+        \(teile)
+
+        \(gruss(firma))
+        """
+        oeffnen(an: empfaenger?.email ?? "",
+                betreff: "Buchungsanfrage \(a.nummer) · \(a.containerText.isEmpty ? "FCL" : a.containerText) · \(a.zielort)",
+                text: text)
+        a.mailMerken(anfrageArt, an: empfaenger?.name ?? "")
+    }
 
     /// Kurze Mail an den Kunden: Containernummer zum Auftrag
     static func containerAnKunde(_ a: Auftrag) {
