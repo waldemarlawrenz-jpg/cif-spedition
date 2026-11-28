@@ -259,6 +259,7 @@ struct AuftragListe: View {
                 context.delete(a)
                 try? context.save()
             }
+            .keyboardShortcut(.defaultAction)
             Button("Abbrechen", role: .cancel) { loeschKandidat = nil }
         } message: { _ in
             Text("Packstücke und Kalkulation werden mitgelöscht. Rechnungen und der Auftragsordner bleiben erhalten.")
@@ -270,6 +271,7 @@ struct AuftragListe: View {
                 auswahl = nil
                 try? context.save()
             }
+            .keyboardShortcut(.defaultAction)
             Button("Abbrechen", role: .cancel) { }
         } message: {
             Text("Packstücke und Kalkulation werden mitgelöscht. Rechnungen und die Auftragsordner bleiben erhalten.")
