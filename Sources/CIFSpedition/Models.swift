@@ -214,6 +214,8 @@ final class Auftrag {
     var ordnerVerwaltet: Bool = true
     /// Bearbeitungsstand: erledigte Arbeitsschritte mit Mitarbeiter und Zeitpunkt (siehe Bearbeitung.swift)
     var schritte: [Arbeitsschritt] = []
+    /// Verschickte Mails (Auftragsbestätigung, Transportaufträge) – wer, wann, an wen
+    var mails: [MailEintrag] = []
 
     @Relationship(deleteRule: .cascade, inverse: \Packstueck.auftrag)
     var packstuecke: [Packstueck]? = []
@@ -269,6 +271,16 @@ final class Auftrag {
         let nach = zielort.isEmpty ? "?" : zielort
         return "\(von) → \(nach)"
     }
+}
+
+// MARK: - Mail-Protokoll
+
+struct MailEintrag: Codable, Hashable {
+    /// z. B. "Auftragsbestätigung", "Rundlauf", "Hinlauf", "Rücklauf"
+    var art: String
+    var an: String
+    var am: Date
+    var von: String
 }
 
 // MARK: - Packstück
