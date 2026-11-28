@@ -100,7 +100,8 @@ enum Ablauf {
               unterpunkte: [.init(id: "si", titel: "SI & VGM an Reederei geschickt")]),
         .init(id: "bl", titel: "BL versendet", symbol: "envelope", hinweis: "Original / Seaway / Telex",
               status: .blVersendet,
-              unterpunkte: [.init(id: "blEntwurf", titel: "BL-Entwurf geprüft & freigegeben")]),
+              unterpunkte: [.init(id: "entwurfGesendet", titel: "Entwurf an Kunden zur Prüfung geschickt"),
+                            .init(id: "blEntwurf", titel: "Entwurf vom Kunden freigegeben")]),
         .init(id: "rechnung", titel: "Abgerechnet", symbol: "eurosign.circle",
               hinweis: "Rechnungsnr.", status: .abgerechnet,
               unterpunkte: [.init(id: "bezahlt", titel: "Zahlung eingegangen")])
