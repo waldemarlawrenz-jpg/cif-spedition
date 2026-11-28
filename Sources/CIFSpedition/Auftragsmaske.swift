@@ -78,6 +78,20 @@ struct MaskeKopf: View {
                     }
                 }
 
+                if auftrag.bcFehlt {
+                    Button {
+                        waehlen(.gebuchtReeder)
+                    } label: {
+                        Label("BC von der Reederei fehlt noch – hier eintragen", systemImage: "exclamationmark.triangle.fill")
+                            .font(.callout.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Color.red, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+
                 MeilensteinLeiste(auftrag: auftrag, waehlen: waehlen)
             }
             .padding(.vertical, 4)
@@ -366,8 +380,6 @@ struct SchrittFelder: View {
     @Query(sort: \Partner.name) private var partner: [Partner]
     @State private var neuerTrucker = false
 
-    private var kunden: [Partner] { partner.filter { $0.rolle == .kunde } }
-    private var reedereien: [Partner] { partner.filter { $0.rolle != .kunde && $0.rolle != .trucker } }
     private var truckerListe: [Partner] { partner.filter { $0.rolle == .trucker } }
 
     var body: some View {
@@ -388,25 +400,19 @@ struct SchrittFelder: View {
     private var felder: some View {
         switch vorlage.id {
         case "auftrag":
-            feld("Kunde") {
-                Picker("Kunde", selection: $auftrag.kunde) {
-                    Text("– bitte wählen –").tag(nil as Partner?)
-                    ForEach(kunden) { k in
-                        Text(k.name).tag(k as Partner?)
-                    }
-                }
-                .labelsHidden()
+            feld("1. Kunde (Nummer oder Liste)") { KundenWahl(auswahl: $auftrag.kunde) }
+            feld("2. Ladedatum") { datum($auftrag.abholdatum) }
+            feld("3. Ladestelle") {
+                AdressWahl(rolle: .ladestelle, auswahl: $auftrag.ladestelle, zusatz: auftrag.kunde)
             }
             feld("Auftragsnummer des Kunden") { text("optional", $auftrag.kundenReferenz) }
         case "reederei", "airline":
             feld(vorlage.id == "airline" ? "Airline" : "Reederei") {
-                Picker("Reederei", selection: $auftrag.frachtfuehrer) {
-                    Text("– bitte wählen –").tag(nil as Partner?)
-                    ForEach(reedereien) { r in
-                        Text(r.name).tag(r as Partner?)
-                    }
-                }
-                .labelsHidden()
+                AdressWahl(rolle: .frachtfuehrer, auswahl: $auftrag.frachtfuehrer, weitereRollen: [.agent, .sonstige])
+            }
+            if vorlage.id == "reederei" {
+                feld("Schiff") { SchiffWahl(name: $auftrag.schiff, reederei: auftrag.frachtfuehrer) }
+                feld("Reise") { text("Voyage", $auftrag.reise) }
             }
             feld("Booking-Nummer (BC)") { text("z. B. 6401234567", $auftrag.bookingNummer) }
         case "bcKunde":
@@ -445,11 +451,23 @@ struct SchrittFelder: View {
                 }
             }
             feld("Ladetermin") { datum($auftrag.abholdatum) }
+            if auftrag.transportart == .seeFCL || auftrag.transportart == .kombiniert {
+                feld("Leerdepot (Container abholen)") {
+                    AdressWahl(rolle: .leerdepot, auswahl: $auftrag.leerdepot)
+                }
+                feld("Abgabeterminal") {
+                    AdressWahl(rolle: .terminal, auswahl: $auftrag.abgabeTerminal)
+                }
+            }
             feld("Auftrag an Trucker") {
                 Button(action: mailTrucker) {
                     Label("Mail schreiben …", systemImage: "envelope")
                 }
             }
+        case "verschifft":
+            feld("Schiff") { SchiffWahl(name: $auftrag.schiff, reederei: auftrag.frachtfuehrer) }
+            feld("Reise") { text("Voyage", $auftrag.reise) }
+            feld("Notiz") { notiz("Abfahrt / ETD") }
         case "verladung":
             feld("Container-Nummer") { text("z. B. CSNU1234567", $auftrag.containerNummer) }
         case "abgeholt":
@@ -561,6 +579,15 @@ enum AuftragsMail {
             .joined(separator: "\n")
     }
 
+    private static func adresse(_ p: Partner?, einzeilig: Bool = false) -> String {
+        guard let p else { return "" }
+        let zeilen = [p.name, p.strasse, p.plzOrt, p.land == "Deutschland" ? "" : p.land,
+                      p.ansprechpartner.isEmpty ? "" : "Ansprechpartner: \(p.ansprechpartner)",
+                      p.telefon.isEmpty ? "" : "Tel. \(p.telefon)"]
+            .filter { !$0.isEmpty }
+        return zeilen.joined(separator: einzeilig ? ", " : "\n    ")
+    }
+
     private static func ware(_ a: Auftrag) -> [(String, String)] {
         var packstuecke = ""
         if a.gesamtAnzahl > 0 {
@@ -592,9 +619,11 @@ enum AuftragsMail {
             ("Transport", "\(a.transportart.rawValue) (\(a.richtung.rawValue))"),
             ("Route", a.route),
             ("Verladung / Abholung", a.abholdatum.deutsch),
+            ("Ladestelle", adresse(a.ladestelle, einzeilig: true)),
             ("Incoterm", a.incoterm),
             (a.transportart == .luft ? "Airline" : "Reederei", a.frachtfuehrer?.name ?? ""),
             ("Booking-Nr.", a.bookingNummer),
+            ("Schiff", a.schiff.isEmpty ? "" : (a.reise.isEmpty ? a.schiff : "\(a.schiff) / \(a.reise)")),
             ("Container", a.containerNummer)
         ]
         let daten = zeilen(paare + ware(a))
@@ -622,13 +651,16 @@ enum AuftragsMail {
         let paare: [(String, String)] = [
             ("Auftragsnummer (bitte angeben)", a.nummer),
             ("Ladetermin", a.abholdatum.deutsch),
-            ("Ladestelle", a.absender),
+            ("Ladestelle", a.ladestelle == nil ? a.absender : adresse(a.ladestelle)),
+            ("Leercontainer abholen", adresse(a.leerdepot)),
+            ("Voll abgeben bei", adresse(a.abgabeTerminal)),
             ("Abholort", a.abholort),
             ("Entladestelle", a.empfaenger),
             ("Ziel", a.zielort),
             ("Zustellung bis", a.transportart == .lkw ? a.zustelldatum.deutsch : ""),
             (a.transportart == .luft ? "Airline" : "Reederei", a.frachtfuehrer?.name ?? ""),
             ("Booking-Nr.", a.bookingNummer),
+            ("Schiff", a.schiff.isEmpty ? "" : (a.reise.isEmpty ? a.schiff : "\(a.schiff) / \(a.reise)")),
             ("Container", a.containerNummer),
             ("Zoll", a.zNummer)
         ]
