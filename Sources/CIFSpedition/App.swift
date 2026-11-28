@@ -105,12 +105,15 @@ struct ContentView: View {
                     auftragID = a.persistentModelID
                 })
             case .auftraege:
-                HSplitView {
-                    AuftragListe(auswahl: $auftragID)
-                        .frame(minWidth: 280, idealWidth: 340, maxWidth: 520)
-                    auftragDetail
-                        .frame(minWidth: 420, maxWidth: .infinity)
-                }
+                // Auftragstabelle über die ganze Breite, Auftrag rechts als ausblendbare Seitenleiste
+                AuftragListe(auswahl: $auftragID)
+                    .inspector(isPresented: $auftragZeigen) {
+                        auftragDetail
+                            .inspectorColumnWidth(min: 380, ideal: 480, max: 760)
+                    }
+                    .onChange(of: auftragID) {
+                        if auftragID != nil { auftragZeigen = true }
+                    }
             case .wochenplan:
                 // Wochenplan über die ganze Breite, Auftrag rechts als ausblendbare Seitenleiste
                 WochenplanView(auswahl: $auftragID)
@@ -151,7 +154,7 @@ struct ContentView: View {
             }
         }
         .toolbar {
-            if bereich == .wochenplan {
+            if bereich == .wochenplan || bereich == .auftraege {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
                         withAnimation { auftragZeigen.toggle() }
@@ -159,7 +162,7 @@ struct ContentView: View {
                         Label(auftragZeigen ? "Auftrag ausblenden" : "Auftrag einblenden", systemImage: "sidebar.right")
                     }
                     .keyboardShortcut("i", modifiers: [.command, .option])
-                    .help("Auftrag rechts aus- bzw. einblenden – dann siehst du die ganze Woche (⌥⌘I)")
+                    .help("Auftrag rechts aus- bzw. einblenden – dann hast du die ganze Breite (⌥⌘I)")
                 }
             }
         }
