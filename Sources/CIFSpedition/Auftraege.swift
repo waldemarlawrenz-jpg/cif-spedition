@@ -18,6 +18,10 @@ struct AuftragListe: View {
     @State private var loeschKandidat: Auftrag?
     @State private var meldung: String?
     @State private var neuAnlegen = false
+    /// Markierte Aufträge (⌘-Klick / ⇧-Klick für mehrere)
+    @State private var markiert: Set<PersistentIdentifier> = []
+    @State private var sammelLoeschen = false
+    @Query(sort: \Partner.name) private var partner: [Partner]
     /// "zeilen" = eine Zeile je Auftrag über die ganze Breite, "karten" = Karten mit zwei Zeilen
     @AppStorage("auftragAnsicht") private var ansichtRaw = "zeilen"
 
@@ -134,11 +138,12 @@ struct AuftragListe: View {
         VStack(spacing: 0) {
             kopfzeile
             kennzahlen(basis)
+            if markiert.count > 1 { sammelLeiste }
             GeometryReader { geo in
             let zeilen = ansichtRaw == "zeilen"
             // Zeilen: je nach Breite mehr oder weniger Spalten (3 = alle)
             let stufe = geo.size.width >= 1100 ? 3 : (geo.size.width >= 900 ? 2 : 1)
-            List(selection: $auswahl) {
+            List(selection: $markiert) {
                 if zeilen {
                     Section {
                     } header: {
@@ -156,11 +161,6 @@ struct AuftragListe: View {
                                 }
                             }
                                 .tag(a.persistentModelID)
-                                .contextMenu {
-                                    StatusMenue(auftrag: a)
-                                    Divider()
-                                    Button("Löschen …", role: .destructive) { loeschKandidat = a }
-                                }
                         }
                     } header: {
                         HStack(spacing: 10) {
@@ -175,7 +175,26 @@ struct AuftragListe: View {
                 }
             }
             .environment(\.doppelteNummern, doppelteNummern)
+            .contextMenu(forSelectionType: PersistentIdentifier.self) { ids in
+                let liste = markierteAuftraege(ids)
+                if liste.count == 1, let a = liste.first {
+                    StatusMenue(auftrag: a)
+                    Divider()
+                    Button("Löschen …", role: .destructive) { loeschKandidat = a }
+                } else if liste.count > 1 {
+                    sammelMenue(liste)
+                }
             }
+            .onExitCommand { markiert = [] }
+            }
+        }
+        .onChange(of: markiert) {
+            // ein Auftrag markiert → rechts anzeigen, mehrere → Sammelaktionen
+            if markiert.count == 1 { auswahl = markiert.first }
+            else if markiert.count > 1 { auswahl = nil }
+        }
+        .onChange(of: auswahl) {
+            if let id = auswahl, !markiert.contains(id) { markiert = [id] }
         }
         .onChange(of: gruppierungRaw) { stichtag = Date(); kachel = nil }
         .onChange(of: scrollZiel) {
@@ -230,12 +249,106 @@ struct AuftragListe: View {
         } message: { _ in
             Text("Packstücke und Kalkulation werden mitgelöscht. Rechnungen und der Auftragsordner bleiben erhalten.")
         }
+        .confirmationDialog("\(markiert.count) Aufträge löschen?", isPresented: $sammelLoeschen) {
+            Button("\(markiert.count) Aufträge löschen", role: .destructive) {
+                for a in markierteAuftraege(markiert) { context.delete(a) }
+                markiert = []
+                auswahl = nil
+                try? context.save()
+            }
+        } message: {
+            Text("Packstücke und Kalkulation werden mitgelöscht. Rechnungen und die Auftragsordner bleiben erhalten.")
+        }
         .alert("Hinweis", isPresented: Binding(get: { meldung != nil }, set: { if !$0 { meldung = nil } })) {
             Button("OK") { meldung = nil }
         } message: {
             Text(meldung ?? "")
         }
         }
+    }
+
+    // MARK: Mehrere Aufträge auf einmal
+
+    private func markierteAuftraege(_ ids: Set<PersistentIdentifier>) -> [Auftrag] {
+        auftraege.filter { ids.contains($0.persistentModelID) }
+    }
+
+    /// Blaue Leiste, sobald mehrere Aufträge markiert sind
+    private var sammelLeiste: some View {
+        let liste = markierteAuftraege(markiert)
+        return HStack(spacing: 10) {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(.white)
+            Text("\(liste.count) Aufträge markiert")
+                .font(.headline)
+                .foregroundStyle(.white)
+            Spacer()
+            Menu {
+                sammelMenue(liste)
+            } label: {
+                Label("Aktionen", systemImage: "bolt.fill")
+            }
+            .menuStyle(.borderedButton)
+            .fixedSize()
+            Button("Aufheben") { markiert = [] }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 10))
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+    }
+
+    /// Aktionen für alle markierten Aufträge (Leiste und Rechtsklick)
+    @ViewBuilder
+    private func sammelMenue(_ liste: [Auftrag]) -> some View {
+        let schritte = offeneSchritte(liste)
+        Button("Nächsten Schritt erledigen") {
+            for a in liste where a.status.istOffen {
+                if let n = a.naechsterSchritt { a.setzeSchritt(n.id, erledigt: true) }
+            }
+        }
+        Menu("Schritt erledigen") {
+            ForEach(schritte) { s in
+                Button(s.titel) {
+                    for a in liste where a.ablauf.contains(where: { $0.id == s.id }) && !a.istErledigt(s.id) {
+                        a.setzeSchritt(s.id, erledigt: true)
+                    }
+                }
+            }
+        }
+        .disabled(schritte.isEmpty)
+        Menu("Trucker zuweisen") {
+            ForEach(partner.filter { $0.rolle == .trucker }) { t in
+                Button(t.name) {
+                    for a in liste {
+                        a.trucker = t
+                        a.automatischeSchritte()
+                    }
+                }
+            }
+        }
+        Divider()
+        Button("Archivieren") { for a in liste { a.status = .archiviert } }
+        Button("Stornieren") { for a in liste { a.status = .storniert } }
+        Button("Wieder öffnen") {
+            for a in liste where a.status == .storniert || a.status == .archiviert { a.wiederOeffnen() }
+        }
+        Divider()
+        Button("\(liste.count) Aufträge löschen …", role: .destructive) {
+            markiert = Set(liste.map(\.persistentModelID))
+            sammelLoeschen = true
+        }
+    }
+
+    /// Schritte, die in mindestens einem der Aufträge noch offen sind
+    private func offeneSchritte(_ liste: [Auftrag]) -> [SchrittVorlage] {
+        var ergebnis: [SchrittVorlage] = []
+        for a in liste {
+            for s in a.ablauf where !a.istErledigt(s.id) && !ergebnis.contains(where: { $0.id == s.id }) {
+                ergebnis.append(s)
+            }
+        }
+        return ergebnis
     }
 
     private var kopfzeile: some View {
