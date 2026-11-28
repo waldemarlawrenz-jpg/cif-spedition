@@ -19,6 +19,18 @@ rm -rf build
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/CIFSpedition" "$APP/Contents/MacOS/CIFSpedition"
 
+echo "▶︎ Erzeuge App-Symbol (C.I.F) …"
+(
+    set -e
+    mkdir -p build/AppIcon.iconset
+    swift Resources/AppIcon.swift build/icon.png
+    for s in 16 32 128 256 512; do
+        sips -z $s $s build/icon.png --out "build/AppIcon.iconset/icon_${s}x${s}.png" >/dev/null
+        sips -z $((s*2)) $((s*2)) build/icon.png --out "build/AppIcon.iconset/icon_${s}x${s}@2x.png" >/dev/null
+    done
+    iconutil -c icns build/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
+) || echo "⚠︎ App-Symbol konnte nicht erzeugt werden – App wird ohne Symbol gebaut"
+
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -28,6 +40,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleDisplayName</key><string>${APP_NAME}</string>
     <key>CFBundleIdentifier</key><string>de.cifgmbh.spedition</string>
     <key>CFBundleExecutable</key><string>CIFSpedition</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>${VERSION}.${BUILD_NR}</string>
     <key>CFBundleVersion</key><string>${BUILD_NR}</string>
