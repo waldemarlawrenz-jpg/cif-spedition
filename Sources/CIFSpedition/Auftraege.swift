@@ -601,7 +601,7 @@ struct AuftragDetail: View {
         } header: {
             Text("Referenzen & Ware")
         } footer: {
-            Text("Buchungsnummer eingetragen → „Bei Reederei gebucht“ wird abgehakt und der Status springt auf „Gebucht“. Z-Nummer eingetragen → „Zoll erledigt“.")
+            Text("Buchungsnummer eingetragen → Status „Gebucht Reeder“. Trucker gewählt → „Gebucht Trucker“. Z-Nummer eingetragen → „Zolldocs erledigt“.")
         }
     }
 
