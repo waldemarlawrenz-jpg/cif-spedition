@@ -93,7 +93,7 @@ struct MaskeKopf: View {
                         .lineLimit(1)
                 }
 
-                SchnellNummern(auftrag: auftrag)
+                SchnellNummern(auftrag: auftrag, mitTyp: true)
 
                 if auftrag.bcFehlt {
                     Button {
@@ -605,6 +605,8 @@ struct SchnellNummern: View {
     @Bindable var auftrag: Auftrag
     /// kompakt = ohne Beschriftung (in der Zeilenansicht mit Spaltenkopf)
     var kompakt = false
+    /// Containertyp nur im Auftrag selbst wählbar, nicht in der Liste
+    var mitTyp = false
     @Environment(\.doppelteNummern) private var doppelte
     @State private var ersterLauf = true
 
@@ -641,7 +643,9 @@ struct SchnellNummern: View {
                         .foregroundStyle(.orange)
                         .help("Diese Container-Nummer steht noch in einem anderen Auftrag")
                 }
-                ContainertypMenue(auftrag: auftrag)
+                if mitTyp {
+                    ContainertypMenue(auftrag: auftrag)
+                }
             }
         }
         .task(id: auftrag.bookingNummer + "|" + auftrag.containerNummer) {
@@ -672,7 +676,7 @@ struct SchnellNummern: View {
             TextField(kompakt ? titel : "", text: wert)
                 .textFieldStyle(.roundedBorder)
                 .font(.callout.monospaced())
-                .frame(minWidth: 100, maxWidth: 160)
+                .frame(minWidth: 100, maxWidth: 150)
                 .overlay(RoundedRectangle(cornerRadius: 5).stroke(rot ? Color.red : Color.clear, lineWidth: 1.5))
                 .onSubmit(uebernehmen)
         }
