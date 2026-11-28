@@ -94,7 +94,28 @@ struct AuftragListe: View {
     }
 
     private func importieren() {
-        // Ordner jedes Mal wählen lassen (z. B. "2026" auf dem Schreibtisch oder der iCloud-Basisordner)
+        // Ordner "2026" (aktuelles Jahr) auf dem Schreibtisch direkt anbieten
+        let jahr = String(Calendar.current.component(.year, from: Date()))
+        let schreibtischJahr = FileManager.default.homeDirectoryForCurrentUser
+            .appending(path: "Desktop/\(jahr)", directoryHint: .isDirectory)
+        if FileManager.default.fileExists(atPath: schreibtischJahr.path) {
+            let alert = NSAlert()
+            alert.messageText = "Aufträge aus „Schreibtisch / \(jahr)“ importieren?"
+            alert.informativeText = "Kunden aus „CIF-Kunden.csv“ werden mit übernommen. Die Ordner selbst werden nicht verändert."
+            alert.addButton(withTitle: "Importieren")
+            alert.addButton(withTitle: "Anderen Ordner …")
+            alert.addButton(withTitle: "Abbrechen")
+            switch alert.runModal() {
+            case .alertFirstButtonReturn:
+                meldung = AuftragsImport.importieren(aus: schreibtischJahr, in: context).text
+                return
+            case .alertSecondButtonReturn:
+                break
+            default:
+                return
+            }
+        }
+        // Ordner wählen (z. B. der iCloud-Basisordner)
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
@@ -103,8 +124,7 @@ struct AuftragListe: View {
         panel.message = "Ordner mit den bestehenden Auftragsordnern wählen (z. B. „2026“). Eine Datei „CIF-Kunden.csv“ darin wird für die Kunden verwendet."
         if let basis = AuftragsOrdner.basis { panel.directoryURL = basis }
         guard panel.runModal() == .OK, let ordner = panel.url else { return }
-        let ergebnis = AuftragsImport.importieren(aus: ordner, in: context)
-        meldung = ergebnis.text
+        meldung = AuftragsImport.importieren(aus: ordner, in: context).text
     }
 
     private func neuerAuftrag() {
