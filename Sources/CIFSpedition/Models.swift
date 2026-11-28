@@ -9,6 +9,9 @@ enum PartnerRolle: String, CaseIterable, Identifiable, Codable {
     case trucker = "Trucker"
     case agent = "Agent"
     case sonstige = "Sonstige"
+    case ladestelle = "Ladestelle"
+    case leerdepot = "Leerdepot"
+    case terminal = "Terminal"
     var id: Self { self }
 }
 
@@ -88,6 +91,8 @@ final class Partner {
     var ustId: String = ""
     var notizen: String = ""
     var erstelltAm: Date = Date()
+    /// Kundennummer (nur bei Kunden, 0 = noch keine) – zum schnellen Eintippen im Auftrag
+    var kundennummer: Int = 0
 
     @Relationship(deleteRule: .nullify, inverse: \Auftrag.kunde)
     var auftraegeAlsKunde: [Auftrag]? = []
@@ -97,6 +102,15 @@ final class Partner {
 
     @Relationship(deleteRule: .nullify, inverse: \Auftrag.trucker)
     var auftraegeAlsTrucker: [Auftrag]? = []
+
+    @Relationship(deleteRule: .nullify, inverse: \Auftrag.ladestelle)
+    var auftraegeAlsLadestelle: [Auftrag]? = []
+
+    @Relationship(deleteRule: .nullify, inverse: \Auftrag.leerdepot)
+    var auftraegeAlsLeerdepot: [Auftrag]? = []
+
+    @Relationship(deleteRule: .nullify, inverse: \Auftrag.abgabeTerminal)
+    var auftraegeAlsTerminal: [Auftrag]? = []
 
     init(name: String = "", rolle: PartnerRolle = .kunde) {
         self.name = name
@@ -141,6 +155,12 @@ final class Auftrag {
     var frachtfuehrer: Partner?
     /// Trucker für Vor-/Nachlauf bzw. LKW-Transport
     var trucker: Partner?
+    /// Wo geladen wird (Ladeadresse, auch die Kundenadresse selbst möglich)
+    var ladestelle: Partner?
+    /// Wo der leere Container abgeholt wird
+    var leerdepot: Partner?
+    /// Wo der volle Container abgegeben wird
+    var abgabeTerminal: Partner?
     /// "Export" oder "Import"
     var richtungRaw: String = Richtung.ausfuhr.rawValue
     /// true = Vor-/Nachlauf per Zug statt per Truck
