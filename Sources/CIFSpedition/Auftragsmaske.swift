@@ -410,10 +410,18 @@ struct SchrittFelder: View {
     private var truckerListe: [Partner] { partner.filter { $0.rolle == .trucker } }
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: 12) { felder }
-            VStack(alignment: .leading, spacing: 10) { felder }
+        Group {
+            // Buchung und Vorlauf ordnen ihre Felder selbst an
+            if vorlage.id == "reederei" || vorlage.id == "trucker" {
+                felder
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 180), spacing: 12, alignment: .topLeading)],
+                          alignment: .leading, spacing: 10) {
+                    felder
+                }
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .sheet(isPresented: $neuerTrucker) {
             NeuerTruckerSheet { t in
                 context.insert(t)
