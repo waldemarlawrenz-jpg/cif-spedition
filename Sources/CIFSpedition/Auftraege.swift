@@ -18,7 +18,7 @@ struct AuftragListe: View {
     @State private var loeschKandidat: Auftrag?
     @State private var meldung: String?
 
-    enum Kachelfilter { case bl, trucker, rechnung }
+    enum Kachelfilter { case bc, bl, trucker, rechnung }
 
     struct Gruppe: Identifiable {
         let id: String
@@ -54,6 +54,7 @@ struct AuftragListe: View {
         guard let k else { return true }
         guard a.status.istOffen else { return false }
         switch k {
+        case .bc: return a.bcFehlt
         case .bl: return a.naechsteKategorie == .bl
         case .rechnung: return a.naechsteKategorie == .rechnung
         case .trucker: return a.ablauf.contains { $0.id == "trucker" } && !a.istErledigt("trucker")
@@ -234,6 +235,8 @@ struct AuftragListe: View {
             KennzahlKachel(titel: "Verladungen", wert: basis.count,
                            hinweis: gruppierung == .kw && heute > 0 ? "\(heute) heute" : "",
                            farbe: .blue, aktiv: kachel == nil) { kachel = nil }
+            KennzahlKachel(titel: "BC fehlt", wert: basis.filter { passt($0, .bc) }.count,
+                           hinweis: "", farbe: .red, aktiv: kachel == .bc) { kachel = kachel == .bc ? nil : .bc }
             KennzahlKachel(titel: "BL noch offen", wert: basis.filter { passt($0, .bl) }.count,
                            hinweis: "", farbe: .orange, aktiv: kachel == .bl) { kachel = kachel == .bl ? nil : .bl }
             KennzahlKachel(titel: "Trucker nicht gebucht", wert: basis.filter { passt($0, .trucker) }.count,
@@ -297,7 +300,7 @@ struct AuftragListe: View {
 // MARK: - Tabelle (Spalten wie im Entwurf, wird bei wenig Platz automatisch schmaler)
 
 private enum Spalte {
-    static let nr: CGFloat = 96
+    static let nr: CGFloat = 116
     static let kunde: CGFloat = 160
     static let route: CGFloat = 150
     static let container: CGFloat = 116
@@ -340,7 +343,17 @@ struct AuftragTabellenZeile: View {
             HStack(spacing: 12) {
                 nummer; kunde; route
                 mono(auftrag.containerNummer, Spalte.container)
-                mono(auftrag.bookingNummer, Spalte.bc)
+                if auftrag.bcFehlt {
+                    Label("BC fehlt", systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Color.red, in: Capsule())
+                        .frame(width: Spalte.bc, alignment: .leading)
+                } else {
+                    mono(auftrag.bookingNummer, Spalte.bc)
+                }
                 fortschritt; naechster
                 Text(auftrag.letzterSchritt?.eintrag.anzeigeName ?? "")
                     .lineLimit(1)
@@ -353,11 +366,21 @@ struct AuftragTabellenZeile: View {
             AuftragZeile(auftrag: auftrag)
         }
         .padding(.vertical, 4)
+        .padding(.horizontal, 4)
+        .background(auftrag.bcFehlt ? Color.red.opacity(0.10) : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 6))
+        .help(auftrag.bcFehlt ? "BC von der Reederei fehlt noch" : "")
     }
 
     private var nummer: some View {
-        Text(auftrag.nummer).fontWeight(.semibold).monospacedDigit()
-            .frame(width: Spalte.nr, alignment: .leading)
+        HStack(spacing: 4) {
+            if auftrag.bcFehlt {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+            }
+            Text(auftrag.nummer).fontWeight(.semibold).monospacedDigit()
+                .foregroundStyle(auftrag.bcFehlt ? Color.red : Color.primary)
+        }
+        .frame(width: Spalte.nr, alignment: .leading)
     }
     private var kunde: some View {
         Text(auftrag.kunde?.name ?? "–").lineLimit(1)
@@ -546,6 +569,11 @@ struct AuftragDetail: View {
             if !Task.isCancelled { auftrag.automatischeSchritte() }
         }
         .onChange(of: auftrag.transportart) { auftrag.automatischeSchritte() }
+        // Ladedatum bestimmt den Monat der Auftragsnummer (z. B. Dezember-Verladung → Dezember-Nummer)
+        .onChange(of: auftrag.abholdatum) {
+            let alle = (try? context.fetch(FetchDescriptor<Auftrag>())) ?? []
+            auftrag.nummerNachLadedatum(vorhandene: alle.map(\.nummer))
+        }
         .onDisappear {
             auftrag.automatischeSchritte()
             // Ordner erst beim Verlassen umbenennen (nicht bei jedem Tastendruck)
