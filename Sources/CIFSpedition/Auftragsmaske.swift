@@ -622,7 +622,7 @@ struct SchnellNummern: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(alignment: .center, spacing: 8) {
             if auftrag.transportart != .lkw {
                 feld("BC", $auftrag.bookingNummer, rot: auftrag.bcFehlt)
                     .help("BC = Buchungsnummer (Booking Confirmation) der Reederei bzw. Airline")
@@ -673,13 +673,16 @@ struct SchnellNummern: View {
     }
 
     private func feld(_ titel: String, _ wert: Binding<String>, rot: Bool) -> some View {
-        HStack(spacing: 4) {
+        HStack(alignment: .center, spacing: 4) {
             if !kompakt {
                 Text(titel)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(rot ? Color.red : Color.secondary)
             }
-            TextField(kompakt ? titel : "", text: wert)
+            // ohne eigene Beschriftung und linksbündig – sonst rückt das Formular das Feld nach unten und rechts
+            TextField(titel, text: wert, prompt: kompakt ? Text(titel) : nil)
+                .labelsHidden()
+                .multilineTextAlignment(.leading)
                 .textFieldStyle(.roundedBorder)
                 .font(.callout.monospaced())
                 .frame(minWidth: 100, maxWidth: 150)
