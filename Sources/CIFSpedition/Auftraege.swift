@@ -135,13 +135,14 @@ struct AuftragListe: View {
             kopfzeile
             kennzahlen(basis)
             GeometryReader { geo in
-            // Zeilen brauchen Platz – bei schmalem Fenster automatisch Karten
-            let zeilen = ansichtRaw == "zeilen" && geo.size.width >= 1000
+            let zeilen = ansichtRaw == "zeilen"
+            // Zeilen: je nach Breite mehr oder weniger Spalten (3 = alle)
+            let stufe = geo.size.width >= 1010 ? 3 : (geo.size.width >= 860 ? 2 : 1)
             List(selection: $auswahl) {
                 if zeilen {
                     Section {
                     } header: {
-                        TabellenKopf()
+                        TabellenKopf(stufe: stufe)
                     }
                 }
                 ForEach(gruppenListe) { g in
@@ -149,7 +150,7 @@ struct AuftragListe: View {
                         ForEach(g.auftraege) { a in
                             Group {
                                 if zeilen {
-                                    AuftragTabellenZeile(auftrag: a, mitDatum: mitDatum)
+                                    AuftragTabellenZeile(auftrag: a, mitDatum: mitDatum, stufe: stufe)
                                 } else {
                                     AuftragZeile(auftrag: a, mitDatum: mitDatum)
                                 }
@@ -357,22 +358,31 @@ struct AuftragListe: View {
 // MARK: - Zeilenansicht: ein Auftrag je Zeile über die ganze Breite
 
 private enum Spalte {
-    static let nr: CGFloat = 116
-    static let kunde: CGFloat = 150
+    static let nr: CGFloat = 110
+    static let kunde: CGFloat = 140
     static let route: CGFloat = 140
-    static let nummern: CGFloat = 470
-    static let naechster: CGFloat = 210
+    static let nummern: CGFloat = 390
+    static let naechster: CGFloat = 180
 }
 
+/// Spaltenkopf der Zeilenansicht. Stufe 3: alle Spalten, 2: ohne Ladung/Ziel, 1: ohne „Als Nächstes“
 struct TabellenKopf: View {
+    var stufe = 3
+
     var body: some View {
         HStack(spacing: 12) {
             t("Auftrag", Spalte.nr)
-            t("Kunde", Spalte.kunde)
-            Text("Ladung / Ziel / Typ / Terminal")
-                .frame(minWidth: Spalte.route, maxWidth: .infinity, alignment: .leading)
-            t("BC · Container · Typ", Spalte.nummern)
-            t("Als Nächstes", Spalte.naechster)
+            if stufe >= 3 {
+                t("Kunde", Spalte.kunde)
+                Text("Ladung / Ziel / Typ / Terminal")
+                    .frame(minWidth: Spalte.route, maxWidth: .infinity, alignment: .leading)
+            } else {
+                Text("Kunde").frame(minWidth: 80, maxWidth: .infinity, alignment: .leading)
+            }
+            t("BC · Container", Spalte.nummern)
+            if stufe >= 2 {
+                t("Als Nächstes", Spalte.naechster)
+            }
         }
         .font(.caption.weight(.semibold))
         .foregroundStyle(.secondary)
@@ -388,20 +398,30 @@ struct TabellenKopf: View {
 struct AuftragTabellenZeile: View {
     let auftrag: Auftrag
     var mitDatum = true
+    var stufe = 3
 
     var body: some View {
         HStack(spacing: 12) {
             nummer
-            Text(auftrag.kunde?.name ?? "–")
-                .lineLimit(1)
-                .frame(width: Spalte.kunde, alignment: .leading)
-            Text(mitDatum ? auftrag.kurzzeile : auftrag.kurzzeileOhneDatum)
-                .lineLimit(1)
-                .foregroundStyle(.secondary)
-                .frame(minWidth: Spalte.route, maxWidth: .infinity, alignment: .leading)
+            if stufe >= 3 {
+                Text(auftrag.kunde?.name ?? "–")
+                    .lineLimit(1)
+                    .frame(width: Spalte.kunde, alignment: .leading)
+                Text(mitDatum ? auftrag.kurzzeile : auftrag.kurzzeileOhneDatum)
+                    .lineLimit(1)
+                    .foregroundStyle(.secondary)
+                    .frame(minWidth: Spalte.route, maxWidth: .infinity, alignment: .leading)
+            } else {
+                Text(auftrag.kunde?.name ?? "–")
+                    .lineLimit(1)
+                    .frame(minWidth: 80, maxWidth: .infinity, alignment: .leading)
+                    .help(mitDatum ? auftrag.kurzzeile : auftrag.kurzzeileOhneDatum)
+            }
             SchnellNummern(auftrag: auftrag, kompakt: true)
                 .frame(width: Spalte.nummern, alignment: .leading)
-            naechster
+            if stufe >= 2 {
+                naechster
+            }
         }
         .padding(.vertical, 2)
         .padding(.horizontal, 4)
