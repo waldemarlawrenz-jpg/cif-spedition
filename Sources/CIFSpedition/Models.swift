@@ -104,6 +104,9 @@ final class Partner {
     @Relationship(deleteRule: .nullify, inverse: \Auftrag.trucker)
     var auftraegeAlsTrucker: [Auftrag]? = []
 
+    @Relationship(deleteRule: .nullify, inverse: \Auftrag.agent)
+    var auftraegeAlsAgent: [Auftrag]? = []
+
     @Relationship(deleteRule: .nullify, inverse: \Auftrag.trucker2)
     var auftraegeAlsTrucker2: [Auftrag]? = []
 
@@ -173,6 +176,10 @@ final class Auftrag {
     var halblauf: Bool = false
     /// Trucker für den Rücklauf beim Halblauf
     var trucker2: Partner?
+    /// Buchung über einen Agenten bei der Reederei (Reederei bleibt der Frachtführer)
+    var ueberAgent: Bool = false
+    var agent: Partner?
+    var agentReferenz: String = ""
     /// Referenzen für den Trucker
     var pickupReferenz: String = ""
     var ladeReferenz: String = ""
