@@ -79,7 +79,10 @@ struct ContentView: View {
     /// Schritte aus vorhandenen Feldern ableiten (z. B. bei früher importierten Aufträgen)
     private func schritteNachziehen() {
         let alle = (try? context.fetch(FetchDescriptor<Auftrag>())) ?? []
-        for a in alle { a.automatischeSchritte(von: "Import") }
+        for a in alle {
+            AuftragsImport.zielBereinigen(a)
+            a.automatischeSchritte(von: "Import")
+        }
         try? context.save()
     }
 
