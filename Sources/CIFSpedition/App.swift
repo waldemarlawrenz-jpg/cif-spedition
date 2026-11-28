@@ -74,6 +74,13 @@ struct ContentView: View {
     @State private var partnerID: PersistentIdentifier?
     @State private var rechnungID: PersistentIdentifier?
 
+    /// Schritte aus vorhandenen Feldern ableiten (z. B. bei früher importierten Aufträgen)
+    private func schritteNachziehen() {
+        let alle = (try? context.fetch(FetchDescriptor<Auftrag>())) ?? []
+        for a in alle { a.automatischeSchritte(von: "Import") }
+        try? context.save()
+    }
+
     var body: some View {
         NavigationSplitView {
             List(Bereich.allCases, selection: $bereich) { b in
@@ -101,7 +108,7 @@ struct ContentView: View {
                     .navigationSplitViewColumnWidth(min: 280, ideal: 340)
             case .wochenplan:
                 WochenplanView(auswahl: $auftragID)
-                    .navigationSplitViewColumnWidth(min: 640, ideal: 900)
+                    .navigationSplitViewColumnWidth(min: 520, ideal: 760)
             case .partner:
                 PartnerListe(auswahl: $partnerID)
                     .navigationSplitViewColumnWidth(min: 260, ideal: 300)
@@ -136,5 +143,6 @@ struct ContentView: View {
                 }
             }
         }
+        .task { schritteNachziehen() }
     }
 }
