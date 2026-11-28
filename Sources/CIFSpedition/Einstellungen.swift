@@ -11,6 +11,8 @@ enum Einstellung: String, CaseIterable, Identifiable {
     // Auftragsnummern & Ordner
     case nummerTrennzeichen, nummerStellen
     case ordnerBasis, ordnerUnterordner
+    // Team
+    case mitarbeiter
 
     var id: Self { self }
 
@@ -35,6 +37,7 @@ enum Einstellung: String, CaseIterable, Identifiable {
         case .nummerStellen: "Stellen der Laufnummer"
         case .ordnerBasis: "Basisordner (iCloud)"
         case .ordnerUnterordner: "Unterordner je Auftrag (mit Komma getrennt)"
+        case .mitarbeiter: "Mitarbeiter (mit Komma getrennt)"
         }
     }
 
@@ -46,6 +49,7 @@ enum Einstellung: String, CaseIterable, Identifiable {
         case .firmaLand: "Deutschland"
         case .firmaWeb: "www.cifgmbh.com"
         case .zahlungszielTage: "14"
+        case .mitarbeiter: "Waldemar, Viktor, Manuel"
         case .nummerTrennzeichen: ""
         case .nummerStellen: "3"
         case .ordnerUnterordner:
@@ -118,6 +122,13 @@ struct EinstellungenView: View {
                 }
                 Section("Bank & Zahlung") {
                     ForEach(Einstellung.bankFelder) { EinstellungsFeld($0) }
+                }
+                Section {
+                    EinstellungsFeld(.mitarbeiter)
+                } header: {
+                    Text("Team")
+                } footer: {
+                    Text("Diese Namen stehen im Auftrag unter „Bearbeitungsstand → Ich bin“ zur Auswahl.")
                 }
             }
             .formStyle(.grouped)
