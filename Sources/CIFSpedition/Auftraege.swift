@@ -186,6 +186,12 @@ struct AuftragListe: View {
                 }
             }
             .onExitCommand { markiert = [] }
+            .onDeleteCommand {
+                // Entf-/Rückschritt-Taste: markierte Aufträge löschen (mit Rückfrage)
+                let liste = markierteAuftraege(markiert)
+                if liste.count == 1 { loeschKandidat = liste.first }
+                else if liste.count > 1 { sammelLoeschen = true }
+            }
             }
         }
         .onChange(of: markiert) {
