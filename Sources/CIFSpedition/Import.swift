@@ -257,7 +257,7 @@ enum AuftragsImport {
                 a.transportart = lkwHinweis ? .lkw : .seeFCL
                 // laufender oder künftiger Monat = noch in Arbeit, ältere Aufträge archivieren
                 let monatsBeginn = Calendar.current.dateInterval(of: .month, for: Date())?.start ?? Date()
-                a.status = nummernDatum >= monatsBeginn ? .gebucht : .archiviert
+                a.status = nummernDatum >= monatsBeginn ? .angelegt : .archiviert
             }
             // BC bzw. Z-Nummer im Ordner → entsprechende Schritte abhaken
             a.automatischeSchritte(von: "Import")
