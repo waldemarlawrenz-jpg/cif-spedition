@@ -57,7 +57,12 @@ struct MaskeKopf: View {
                     Spacer(minLength: 8)
                     Menu {
                         Button("Auftragsbestätigung an Kunden …", action: mailKunde)
-                        Button("Transportauftrag an Trucker …", action: mailTrucker)
+                        if auftrag.halblauf && auftrag.transportart != .lkw {
+                            Button("Transportauftrag Hinlauf …") { AuftragsMail.trucker(auftrag, lauf: .hin) }
+                            Button("Transportauftrag Rücklauf …") { AuftragsMail.trucker(auftrag, lauf: .rueck) }
+                        } else {
+                            Button("Transportauftrag an Trucker …") { AuftragsMail.trucker(auftrag, lauf: .rund) }
+                        }
                     } label: {
                         Label("Mail", systemImage: "envelope")
                     }
@@ -406,15 +411,13 @@ struct SchrittFelder: View {
                 AdressWahl(rolle: .ladestelle, auswahl: $auftrag.ladestelle, zusatz: auftrag.kunde)
             }
             feld("Auftragsnummer des Kunden") { text("optional", $auftrag.kundenReferenz) }
-        case "reederei", "airline":
-            feld(vorlage.id == "airline" ? "Airline" : "Reederei") {
+        case "reederei":
+            BuchungFelder(auftrag: auftrag)
+        case "airline":
+            feld("Airline") {
                 AdressWahl(rolle: .frachtfuehrer, auswahl: $auftrag.frachtfuehrer, weitereRollen: [.agent, .sonstige])
             }
-            if vorlage.id == "reederei" {
-                feld("Schiff") { SchiffWahl(name: $auftrag.schiff, reederei: auftrag.frachtfuehrer) }
-                feld("Reise") { text("Voyage", $auftrag.reise) }
-            }
-            feld("Booking-Nummer (BC)") { text("z. B. 6401234567", $auftrag.bookingNummer) }
+            feld("Booking-Nummer") { text("Nummer", $auftrag.bookingNummer) }
         case "bcKunde":
             feld("Mail an den Kunden") {
                 Button(action: mailKunde) {
@@ -422,52 +425,11 @@ struct SchrittFelder: View {
                 }
             }
         case "trucker":
-            if auftrag.transportart != .lkw {
-                feld("Per") {
-                    Picker("Per", selection: $auftrag.vorlaufZug) {
-                        Label("Truck", systemImage: "truck.box").tag(false)
-                        Label("Zug", systemImage: "tram").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
-                }
-            }
-            feld(auftrag.vorlaufZug && auftrag.transportart != .lkw ? "Bahn / Operateur" : "Trucker") {
-                HStack(spacing: 6) {
-                    Picker("Trucker", selection: $auftrag.trucker) {
-                        Text("– bitte wählen –").tag(nil as Partner?)
-                        ForEach(truckerListe) { t in
-                            Text(t.ort.isEmpty ? t.name : "\(t.name) · \(t.ort)").tag(t as Partner?)
-                        }
-                    }
-                    .labelsHidden()
-                    Button {
-                        neuerTrucker = true
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                    .help("Neuen Trucker anlegen")
-                }
-            }
-            feld("Ladetermin") { datum($auftrag.abholdatum) }
-            if auftrag.transportart == .seeFCL || auftrag.transportart == .kombiniert {
-                feld("Leerdepot (Container abholen)") {
-                    AdressWahl(rolle: .leerdepot, auswahl: $auftrag.leerdepot)
-                }
-                feld("Abgabeterminal") {
-                    AdressWahl(rolle: .terminal, auswahl: $auftrag.abgabeTerminal)
-                }
-            }
-            feld("Auftrag an Trucker") {
-                Button(action: mailTrucker) {
-                    Label("Mail schreiben …", systemImage: "envelope")
-                }
-            }
+            VorlaufFelder(auftrag: auftrag)
         case "verschifft":
             feld("Schiff") { SchiffWahl(name: $auftrag.schiff, reederei: auftrag.frachtfuehrer) }
             feld("Reise") { text("Voyage", $auftrag.reise) }
-            feld("Notiz") { notiz("Abfahrt / ETD") }
+            feld("ETD") { OptionalDatum(datum: $auftrag.etd) }
         case "verladung":
             feld("Container-Nummer") { text("z. B. CSNU1234567", $auftrag.containerNummer) }
         case "abgeholt":
@@ -547,136 +509,5 @@ struct Aufklapper: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-}
-
-// MARK: - Mails an Kunden und Trucker
-
-enum AuftragsMail {
-    /// Öffnet in Apple Mail eine fertige Mail – sie wird erst verschickt, wenn man auf Senden klickt
-    static func oeffnen(an empfaenger: String, betreff: String, text: String) {
-        let liste = empfaenger.split(whereSeparator: { $0 == "," || $0 == ";" || $0 == " " })
-            .map(String.init)
-            .filter { !$0.isEmpty }
-        if let dienst = NSSharingService(named: .composeEmail) {
-            dienst.recipients = liste
-            dienst.subject = betreff
-            if dienst.canPerform(withItems: [text]) {
-                dienst.perform(withItems: [text])
-                return
-            }
-        }
-        var teile = URLComponents()
-        teile.scheme = "mailto"
-        teile.path = liste.joined(separator: ",")
-        teile.queryItems = [URLQueryItem(name: "subject", value: betreff), URLQueryItem(name: "body", value: text)]
-        if let url = teile.url { NSWorkspace.shared.open(url) }
-    }
-
-    private static func zeilen(_ paare: [(String, String)]) -> String {
-        paare.filter { !$0.1.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-            .map { "\($0.0): \($0.1)" }
-            .joined(separator: "\n")
-    }
-
-    private static func adresse(_ p: Partner?, einzeilig: Bool = false) -> String {
-        guard let p else { return "" }
-        let zeilen = [p.name, p.strasse, p.plzOrt, p.land == "Deutschland" ? "" : p.land,
-                      p.ansprechpartner.isEmpty ? "" : "Ansprechpartner: \(p.ansprechpartner)",
-                      p.telefon.isEmpty ? "" : "Tel. \(p.telefon)"]
-            .filter { !$0.isEmpty }
-        return zeilen.joined(separator: einzeilig ? ", " : "\n    ")
-    }
-
-    private static func ware(_ a: Auftrag) -> [(String, String)] {
-        var packstuecke = ""
-        if a.gesamtAnzahl > 0 {
-            packstuecke = "\(a.gesamtAnzahl) Stück · \(a.gesamtGewicht.zahl(1)) kg · \(a.gesamtVolumen.zahl(3)) m³"
-        }
-        return [
-            ("Ware", a.warenbeschreibung),
-            ("Packstücke", packstuecke),
-            ("Gefahrgut", a.gefahrgut ? "JA" : "")
-        ]
-    }
-
-    private static func gruss(_ firma: Firma) -> String {
-        let name = Team.aktuell
-        return ["Mit freundlichen Grüßen", "", name, firma.name, firma.absenderzeile,
-                firma.telefon.isEmpty ? "" : "Tel. \(firma.telefon)", firma.email]
-            .enumerated()
-            .filter { $0.offset == 1 || !$0.element.isEmpty }
-            .map { $0.element }
-            .joined(separator: "\n")
-    }
-
-    static func kunde(_ a: Auftrag) {
-        let firma = Firma.aktuell
-        let ref = a.kundenReferenz.isEmpty ? "" : " / Ihre Ref. \(a.kundenReferenz)"
-        let paare: [(String, String)] = [
-            ("Unsere Auftragsnummer", a.nummer),
-            ("Ihre Referenz", a.kundenReferenz),
-            ("Transport", "\(a.transportart.rawValue) (\(a.richtung.rawValue))"),
-            ("Route", a.route),
-            ("Verladung / Abholung", a.abholdatum.deutsch),
-            ("Ladestelle", adresse(a.ladestelle, einzeilig: true)),
-            ("Incoterm", a.incoterm),
-            (a.transportart == .luft ? "Airline" : "Reederei", a.frachtfuehrer?.name ?? ""),
-            ("Booking-Nr.", a.bookingNummer),
-            ("Schiff", a.schiff.isEmpty ? "" : (a.reise.isEmpty ? a.schiff : "\(a.schiff) / \(a.reise)")),
-            ("Container", a.containerNummer)
-        ]
-        let daten = zeilen(paare + ware(a))
-        let text = """
-        Sehr geehrte Damen und Herren,
-
-        vielen Dank für Ihren Auftrag. Hiermit bestätigen wir Ihnen folgende Sendung:
-
-        \(daten)
-
-        Bei Fragen oder Änderungen melden Sie sich bitte jederzeit.
-
-        \(gruss(firma))
-        """
-        oeffnen(an: a.kunde?.email ?? "", betreff: "Auftragsbestätigung \(a.nummer)\(ref)", text: text)
-        // Abhaken: Bestätigung an den Kunden ist raus
-        if a.ablauf.contains(where: { $0.id == "bcKunde" }), !a.istErledigt("bcKunde") {
-            a.setzeSchritt("bcKunde", erledigt: true)
-        }
-    }
-
-    static func trucker(_ a: Auftrag) {
-        let firma = Firma.aktuell
-        let lauf = a.vorlaufZug && a.transportart != .lkw ? "Bahntransport" : "Transport"
-        let paare: [(String, String)] = [
-            ("Auftragsnummer (bitte angeben)", a.nummer),
-            ("Ladetermin", a.abholdatum.deutsch),
-            ("Ladestelle", a.ladestelle == nil ? a.absender : adresse(a.ladestelle)),
-            ("Leercontainer abholen", adresse(a.leerdepot)),
-            ("Voll abgeben bei", adresse(a.abgabeTerminal)),
-            ("Abholort", a.abholort),
-            ("Entladestelle", a.empfaenger),
-            ("Ziel", a.zielort),
-            ("Zustellung bis", a.transportart == .lkw ? a.zustelldatum.deutsch : ""),
-            (a.transportart == .luft ? "Airline" : "Reederei", a.frachtfuehrer?.name ?? ""),
-            ("Booking-Nr.", a.bookingNummer),
-            ("Schiff", a.schiff.isEmpty ? "" : (a.reise.isEmpty ? a.schiff : "\(a.schiff) / \(a.reise)")),
-            ("Container", a.containerNummer),
-            ("Zoll", a.zNummer)
-        ]
-        let daten = zeilen(paare + ware(a))
-        let text = """
-        Hallo,
-
-        hiermit beauftragen wir Sie mit folgendem \(lauf):
-
-        \(daten)
-
-        Bitte bestätigen Sie den Auftrag kurz per Mail. Die Auftragsnummer bitte auf allen Papieren und der Rechnung angeben.
-
-        \(gruss(firma))
-        """
-        oeffnen(an: a.trucker?.email ?? "",
-                betreff: "Transportauftrag \(a.nummer) · Ladetermin \(a.abholdatum.deutsch)", text: text)
     }
 }
