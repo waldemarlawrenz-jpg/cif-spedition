@@ -42,6 +42,7 @@ struct CIFSpeditionApp: App {
 enum Bereich: String, CaseIterable, Identifiable, Hashable {
     case uebersicht = "Übersicht"
     case auftraege = "Aufträge"
+    case wochenplan = "Wochenplan"
     case partner = "Kunden & Partner"
     case rechnungen = "Rechnungen"
 
@@ -51,6 +52,7 @@ enum Bereich: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .uebersicht: "square.grid.2x2"
         case .auftraege: "shippingbox"
+        case .wochenplan: "calendar"
         case .partner: "person.2"
         case .rechnungen: "doc.text"
         }
@@ -89,6 +91,9 @@ struct ContentView: View {
             case .auftraege:
                 AuftragListe(auswahl: $auftragID)
                     .navigationSplitViewColumnWidth(min: 280, ideal: 340)
+            case .wochenplan:
+                WochenplanView(auswahl: $auftragID)
+                    .navigationSplitViewColumnWidth(min: 640, ideal: 900)
             case .partner:
                 PartnerListe(auswahl: $partnerID)
                     .navigationSplitViewColumnWidth(min: 260, ideal: 300)
@@ -101,7 +106,7 @@ struct ContentView: View {
             case .uebersicht:
                 ContentUnavailableView("Übersicht", systemImage: "square.grid.2x2",
                                        description: Text("Wähle links einen Bereich oder klicke auf eine Abholung."))
-            case .auftraege:
+            case .auftraege, .wochenplan:
                 if let id = auftragID, let a: Auftrag = context.registeredModel(for: id) {
                     AuftragDetail(auftrag: a).id(id)
                 } else {
