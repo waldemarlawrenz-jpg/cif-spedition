@@ -461,7 +461,12 @@ struct SchrittFelder: View {
             feld("Reise") { text("Voyage", $auftrag.reise) }
             feld("ETD") { OptionalDatum(datum: $auftrag.etd) }
         case "verladung":
-            feld("Container-Nummer") { text("z. B. CSNU1234567", $auftrag.containerNummer) }
+            feld("Container-Nummer") {
+                HStack(spacing: 6) {
+                    text("z. B. CSQU3054383", $auftrag.containerNummer)
+                    ContainerPruefung(nummer: auftrag.containerNummer)
+                }
+            }
         case "abgeholt":
             feld("Abgeholt am") { datum($auftrag.abholdatum) }
         case "zoll":
@@ -579,6 +584,9 @@ struct SchnellNummern: View {
                 .font(.callout.monospaced())
                 .frame(minWidth: 110, maxWidth: 170)
                 .onSubmit { auftrag.automatischeSchritte() }
+            if titel == "Container" {
+                ContainerPruefung(nummer: wert.wrappedValue)
+            }
         }
     }
 }
