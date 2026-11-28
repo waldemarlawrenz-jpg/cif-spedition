@@ -12,6 +12,9 @@ struct AuftragListe: View {
     @State private var suche = ""
     @State private var statusFilter: AuftragStatus?
     @State private var schrittFilter: String?
+    @AppStorage("auftragGruppierung") private var gruppierungRaw = Gruppierung.monat.rawValue
+    @State private var zeitraumFilter: String?
+    @State private var scrollZiel: PersistentIdentifier?
     @State private var loeschKandidat: Auftrag?
     @State private var meldung: String?
 
@@ -26,19 +29,77 @@ struct AuftragListe: View {
         }
     }
 
+    private var gruppierung: Gruppierung { Gruppierung(rawValue: gruppierungRaw) ?? .monat }
+
+    /// Alle Zeiträume (für die Auswahl), unabhängig vom Zeitraum-Filter
+    private var alleZeitraeume: [Zeitraum] { Zeitraeume.gruppieren(gefiltert, nach: gruppierung) }
+
+    private var angezeigteZeitraeume: [Zeitraum] {
+        let alle = alleZeitraeume
+        guard gruppierung != .keine, let f = zeitraumFilter else { return alle }
+        return alle.filter { $0.id == f }
+    }
+
     var body: some View {
-        List(gefiltert, selection: $auswahl) { a in
-            AuftragZeile(auftrag: a)
-                .contextMenu {
-                    Button("Ordner im Finder öffnen") { AuftragsOrdner.oeffnen(a) }
-                        .disabled(a.ordnerPfad.isEmpty)
-                    Divider()
-                    Button("Löschen …", role: .destructive) { loeschKandidat = a }
+        ScrollViewReader { proxy in
+        List(selection: $auswahl) {
+            ForEach(angezeigteZeitraeume) { z in
+                Section {
+                    ForEach(z.auftraege) { a in
+                        AuftragZeile(auftrag: a)
+                            .tag(a.persistentModelID)
+                            .contextMenu {
+                                Button("Ordner im Finder öffnen") { AuftragsOrdner.oeffnen(a) }
+                                    .disabled(a.ordnerPfad.isEmpty)
+                                Divider()
+                                Button("Löschen …", role: .destructive) { loeschKandidat = a }
+                            }
+                    }
+                } header: {
+                    if gruppierung != .keine {
+                        HStack {
+                            Text(z.titel)
+                            Spacer()
+                            Text("\(z.auftraege.count) Aufträge").foregroundStyle(.secondary)
+                        }
+                    }
                 }
+            }
+        }
+        .onChange(of: gruppierungRaw) { zeitraumFilter = nil }
+        .onChange(of: scrollZiel) {
+            // neu angelegten Auftrag sichtbar machen
+            if let id = scrollZiel {
+                withAnimation { proxy.scrollTo(id, anchor: .center) }
+                scrollZiel = nil
+            }
         }
         .searchable(text: $suche, prompt: "Nummer, Kunde, Ort, Container, Z-Nr., BC …")
         .navigationTitle("Aufträge")
         .toolbar {
+            ToolbarItem {
+                Picker("Gruppierung", selection: $gruppierungRaw) {
+                    ForEach(Gruppierung.allCases) { g in
+                        Text(g.rawValue).tag(g.rawValue)
+                    }
+                }
+                .pickerStyle(.menu)
+                .help("Aufträge nach Monat oder Kalenderwoche (Abholdatum) gruppieren")
+            }
+            if gruppierung != .keine {
+                ToolbarItem {
+                    Picker("Zeitraum", selection: $zeitraumFilter) {
+                        Text(gruppierung == .kw ? "Alle Wochen" : "Alle Monate").tag(nil as String?)
+                        Divider()
+                        ForEach(alleZeitraeume) { z in
+                            let jetzt = z.id == Zeitraeume.aktuell(nach: gruppierung)
+                            Text("\(z.titel) (\(z.auftraege.count))\(jetzt ? " – aktuell" : "")").tag(z.id as String?)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .help("Nur einen Monat bzw. eine Kalenderwoche anzeigen")
+                }
+            }
             ToolbarItem {
                 Picker("Status", selection: $statusFilter) {
                     Text("Alle Status").tag(nil as AuftragStatus?)
@@ -91,6 +152,7 @@ struct AuftragListe: View {
         } message: {
             Text(meldung ?? "")
         }
+        }
     }
 
     private func importieren() {
@@ -128,12 +190,15 @@ struct AuftragListe: View {
     }
 
     private func neuerAuftrag() {
+        zeitraumFilter = nil
         let nr = Nummernkreis.naechsteAuftragsnummer(vorhandene: auftraege.map(\.nummer))
         let a = Auftrag(nummer: nr)
+        a.transportart = .seeFCL   // CIF: Standard ist Seefracht
         context.insert(a)
         meldung = AuftragsOrdner.anlegenOderAktualisieren(a)
         try? context.save()
         auswahl = a.persistentModelID
+        scrollZiel = a.persistentModelID
     }
 }
 
