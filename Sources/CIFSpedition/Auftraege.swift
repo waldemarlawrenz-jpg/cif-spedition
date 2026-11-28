@@ -137,7 +137,7 @@ struct AuftragListe: View {
             GeometryReader { geo in
             let zeilen = ansichtRaw == "zeilen"
             // Zeilen: je nach Breite mehr oder weniger Spalten (3 = alle)
-            let stufe = geo.size.width >= 1060 ? 3 : (geo.size.width >= 860 ? 2 : 1)
+            let stufe = geo.size.width >= 1100 ? 3 : (geo.size.width >= 900 ? 2 : 1)
             List(selection: $auswahl) {
                 if zeilen {
                     Section {
@@ -362,7 +362,7 @@ private enum Spalte {
     static let kunde: CGFloat = 190
     static let route: CGFloat = 140
     static let nummern: CGFloat = 390
-    static let naechster: CGFloat = 180
+    static let naechster: CGFloat = 220
 }
 
 /// Spaltenkopf der Zeilenansicht. Stufe 3: alle Spalten, 2: ohne Ladung/Ziel, 1: ohne „Als Nächstes“
@@ -456,6 +456,7 @@ struct AuftragTabellenZeile: View {
     private var naechster: some View {
         let k = auftrag.naechsteKategorie
         return HStack(spacing: 6) {
+            EntwurfSymbole(auftrag: auftrag)
             Text("\(auftrag.erledigteSchritte)/\(auftrag.ablauf.count)")
                 .font(.caption)
                 .monospacedDigit()
@@ -516,6 +517,7 @@ struct AuftragZeile: View {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
                 }
                 Text(auftrag.nummer).font(.headline).monospacedDigit()
+                EntwurfSymbole(auftrag: auftrag)
                 Text(auftrag.kunde?.name ?? "Kein Kunde")
                     .font(.headline)
                     .foregroundStyle(auftrag.kunde == nil ? Color.secondary : Color.primary)
@@ -570,6 +572,7 @@ struct AuftragDetail: View {
                       mailKunde: { AuftragsMail.kunde(auftrag) },
                       mailTrucker: { AuftragsMail.trucker(auftrag) },
                       waehlen: springe)
+            EntwurfHinweis(auftrag: auftrag)
             AblaufSection(auftrag: auftrag,
                           rechnung: rechnungErstellen,
                           mailKunde: { AuftragsMail.kunde(auftrag) },
@@ -594,6 +597,7 @@ struct AuftragDetail: View {
                 Aufklapper(titel: "Dokumente & Ordner", symbol: "folder", offen: $dokumenteOffen)
             }
             if dokumenteOffen {
+                DokumentListe(auftrag: auftrag)
                 dokumente
                 ordner
             }
