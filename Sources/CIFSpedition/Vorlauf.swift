@@ -59,6 +59,46 @@ extension Auftrag {
         return containerAnzahl > 1 ? "\(containerAnzahl) × \(containertyp)" : containertyp
     }
 
+    // MARK: Kurzanzeige: Ladeort / Bestimmungshafen / Container / Abgangshafen + Terminal
+
+    static func hafenKurz(_ name: String) -> String {
+        let t = name.trimmingCharacters(in: .whitespaces)
+        let bekannt: [String: String] = [
+            "hamburg": "HH", "bremerhaven": "BHV", "wilhelmshaven": "WHV", "bremen": "BRE",
+            "rotterdam": "RTM", "antwerpen": "ANR", "antwerp": "ANR",
+            "zeebrügge": "ZEE", "zeebrugge": "ZEE", "le havre": "LEH", "gdansk": "GDN"
+        ]
+        if let k = bekannt[t.lowercased()] { return k }
+        if t.count <= 4 { return t.uppercased() }
+        return String(t.prefix(3)).uppercased()
+    }
+
+    /// Kürzel in Klammern, z. B. "40HQ" aus "40' HC (40HQ)" oder "CTA" aus "HHLA … (CTA)"
+    static func klammerKuerzel(_ text: String) -> String? {
+        guard let auf = text.lastIndex(of: "("), let zu = text.lastIndex(of: ")"), auf < zu else { return nil }
+        let inhalt = text[text.index(after: auf)..<zu]
+        let erstes = inhalt.split(separator: ",").first.map(String.init) ?? ""
+        return erstes.isEmpty ? nil : erstes
+    }
+
+    var reedereiKurz: String {
+        guard let n = frachtfuehrer?.name, !n.isEmpty else { return "" }
+        return n.split(separator: " ").first.map(String.init) ?? n
+    }
+
+    var kurzzeile: String {
+        let ladeort = ladestelle.map { $0.ort.isEmpty ? $0.name : $0.ort } ?? ""
+        let ziel = zielort.isEmpty ? "" : Auftrag.hafenKurz(zielort)
+        var container = containertyp.isEmpty ? "" : (Auftrag.klammerKuerzel(containertyp) ?? containertyp)
+        if !container.isEmpty && containerAnzahl > 1 { container = "\(containerAnzahl)×\(container)" }
+        let hafenName = abholort.isEmpty ? (abgabeTerminal?.ort ?? "") : abholort
+        let terminal = abgabeTerminal.map { Auftrag.klammerKuerzel($0.name) ?? ($0.name.split(separator: " ").first.map(String.init) ?? "") } ?? ""
+        let ausgang = [hafenName.isEmpty ? "" : Auftrag.hafenKurz(hafenName), terminal]
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        return [ladeort, ziel, container, ausgang].filter { !$0.isEmpty }.joined(separator: " / ")
+    }
+
     var schiffText: String {
         guard !schiff.isEmpty else { return "" }
         return reise.isEmpty ? schiff : "\(schiff) / \(reise)"
