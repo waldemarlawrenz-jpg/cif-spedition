@@ -306,7 +306,7 @@ struct PlanKarte: View {
                 .lineLimit(1)
             HStack(spacing: 5) {
                 Circle().fill(k.farbe).frame(width: 7, height: 7)
-                Text(auftrag.naechsterSchritt?.titel ?? "Alles erledigt")
+                Text(auftrag.naechsterText)
                     .font(.caption)
                     .lineLimit(1)
             }
