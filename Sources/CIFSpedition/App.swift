@@ -73,7 +73,8 @@ struct ContentView: View {
     @State private var auftragID: PersistentIdentifier?
     @State private var partnerID: PersistentIdentifier?
     @State private var rechnungID: PersistentIdentifier?
-    @State private var spalten: NavigationSplitViewVisibility = .all
+    /// Wochenplan: Auftrag rechts ein- oder ausgeblendet
+    @AppStorage("wochenplanAuftragZeigen") private var auftragZeigen = true
 
     /// Schritte aus vorhandenen Feldern ableiten (z. B. bei früher importierten Aufträgen)
     private func schritteNachziehen() {
@@ -83,7 +84,7 @@ struct ContentView: View {
     }
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $spalten) {
+        NavigationSplitView {
             List(Bereich.allCases, selection: $bereich) { b in
                 Label(b.rawValue, systemImage: b.symbol)
             }
@@ -96,66 +97,82 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)
             }
-        } content: {
+        } detail: {
             switch bereich ?? .auftraege {
             case .uebersicht:
                 UebersichtView(oeffneAuftrag: { a in
                     bereich = .auftraege
                     auftragID = a.persistentModelID
                 })
-                .navigationSplitViewColumnWidth(min: 500, ideal: 700)
             case .auftraege:
-                AuftragListe(auswahl: $auftragID)
-                    .navigationSplitViewColumnWidth(min: 280, ideal: 340)
+                HSplitView {
+                    AuftragListe(auswahl: $auftragID)
+                        .frame(minWidth: 280, idealWidth: 340, maxWidth: 520)
+                    auftragDetail
+                        .frame(minWidth: 420, maxWidth: .infinity)
+                }
             case .wochenplan:
+                // Wochenplan über die ganze Breite, Auftrag rechts als ausblendbare Seitenleiste
                 WochenplanView(auswahl: $auftragID)
-                    .navigationSplitViewColumnWidth(min: 520, ideal: 760)
+                    .inspector(isPresented: $auftragZeigen) {
+                        auftragDetail
+                            .inspectorColumnWidth(min: 380, ideal: 480, max: 760)
+                    }
+                    .onChange(of: auftragID) {
+                        if auftragID != nil { auftragZeigen = true }
+                    }
             case .partner:
-                PartnerListe(auswahl: $partnerID)
-                    .navigationSplitViewColumnWidth(min: 260, ideal: 300)
-            case .rechnungen:
-                RechnungListe(auswahl: $rechnungID)
-                    .navigationSplitViewColumnWidth(min: 280, ideal: 340)
-            }
-        } detail: {
-            switch bereich ?? .auftraege {
-            case .uebersicht:
-                ContentUnavailableView("Übersicht", systemImage: "square.grid.2x2",
-                                       description: Text("Wähle links einen Bereich oder klicke auf eine Abholung."))
-            case .auftraege, .wochenplan:
-                if let id = auftragID, let a: Auftrag = context.registeredModel(for: id) {
-                    AuftragDetail(auftrag: a).id(id)
-                } else {
-                    ContentUnavailableView("Kein Auftrag ausgewählt", systemImage: "shippingbox",
-                                           description: Text("Mit + legst du einen neuen Auftrag an."))
-                }
-            case .partner:
-                if let id = partnerID, let p: Partner = context.registeredModel(for: id) {
-                    PartnerDetail(partner: p).id(id)
-                } else {
-                    ContentUnavailableView("Kein Partner ausgewählt", systemImage: "person.2")
+                HSplitView {
+                    PartnerListe(auswahl: $partnerID)
+                        .frame(minWidth: 260, idealWidth: 300, maxWidth: 460)
+                    Group {
+                        if let id = partnerID, let p: Partner = context.registeredModel(for: id) {
+                            PartnerDetail(partner: p).id(id)
+                        } else {
+                            ContentUnavailableView("Kein Partner ausgewählt", systemImage: "person.2")
+                        }
+                    }
+                    .frame(minWidth: 400, maxWidth: .infinity)
                 }
             case .rechnungen:
-                if let id = rechnungID, let r: Rechnung = context.registeredModel(for: id) {
-                    RechnungDetail(rechnung: r).id(id)
-                } else {
-                    ContentUnavailableView("Keine Rechnung ausgewählt", systemImage: "doc.text",
-                                           description: Text("Rechnungen erstellst du im Auftrag unter „Dokumente“."))
+                HSplitView {
+                    RechnungListe(auswahl: $rechnungID)
+                        .frame(minWidth: 280, idealWidth: 340, maxWidth: 480)
+                    Group {
+                        if let id = rechnungID, let r: Rechnung = context.registeredModel(for: id) {
+                            RechnungDetail(rechnung: r).id(id)
+                        } else {
+                            ContentUnavailableView("Keine Rechnung ausgewählt", systemImage: "doc.text",
+                                                   description: Text("Rechnungen erstellst du im Auftrag unter „Dokumente“."))
+                        }
+                    }
+                    .frame(minWidth: 400, maxWidth: .infinity)
                 }
             }
         }
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    withAnimation { spalten = spalten == .detailOnly ? .all : .detailOnly }
-                } label: {
-                    Label(spalten == .detailOnly ? "Listen einblenden" : "Nur Auftrag zeigen",
-                          systemImage: spalten == .detailOnly ? "sidebar.left" : "rectangle.inset.filled")
+            if bereich == .wochenplan {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        withAnimation { auftragZeigen.toggle() }
+                    } label: {
+                        Label(auftragZeigen ? "Auftrag ausblenden" : "Auftrag einblenden", systemImage: "sidebar.right")
+                    }
+                    .keyboardShortcut("i", modifiers: [.command, .option])
+                    .help("Auftrag rechts aus- bzw. einblenden – dann siehst du die ganze Woche (⌥⌘I)")
                 }
-                .keyboardShortcut("l", modifiers: [.command, .option])
-                .help("Liste und Seitenleiste aus- bzw. einblenden (⌥⌘L)")
             }
         }
         .task { schritteNachziehen() }
+    }
+
+    @ViewBuilder
+    private var auftragDetail: some View {
+        if let id = auftragID, let a: Auftrag = context.registeredModel(for: id) {
+            AuftragDetail(auftrag: a).id(id)
+        } else {
+            ContentUnavailableView("Kein Auftrag ausgewählt", systemImage: "shippingbox",
+                                   description: Text("Klicke auf einen Auftrag oder lege mit + einen neuen an."))
+        }
     }
 }
