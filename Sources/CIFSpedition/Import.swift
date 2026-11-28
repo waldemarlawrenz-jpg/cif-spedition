@@ -259,6 +259,8 @@ enum AuftragsImport {
                 let monatsBeginn = Calendar.current.dateInterval(of: .month, for: Date())?.start ?? Date()
                 a.status = nummernDatum >= monatsBeginn ? .gebucht : .archiviert
             }
+            // BC bzw. Z-Nummer im Ordner → entsprechende Schritte abhaken
+            a.automatischeSchritte(von: "Import")
         }
 
         try? context.save()
