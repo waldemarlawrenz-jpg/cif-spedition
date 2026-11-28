@@ -66,6 +66,35 @@ struct AuftragListe: View {
                 }
             }
         }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            // Sortierung nach Monat / KW – immer sichtbar über der Liste
+            VStack(spacing: 6) {
+                Picker("Sortierung", selection: $gruppierungRaw) {
+                    Text("Alle").tag(Gruppierung.keine.rawValue)
+                    Text("Monat").tag(Gruppierung.monat.rawValue)
+                    Text("KW").tag(Gruppierung.kw.rawValue)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .help("Aufträge nach Monat oder Kalenderwoche (Abholdatum) sortieren")
+                if gruppierung != .keine {
+                    Picker("Zeitraum", selection: $zeitraumFilter) {
+                        Text(gruppierung == .kw ? "Alle Wochen" : "Alle Monate").tag(nil as String?)
+                        Divider()
+                        ForEach(alleZeitraeume) { z in
+                            let jetzt = z.id == Zeitraeume.aktuell(nach: gruppierung)
+                            Text("\(z.titel) (\(z.auftraege.count))\(jetzt ? " – aktuell" : "")").tag(z.id as String?)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .labelsHidden()
+                    .help("Nur einen Monat bzw. eine Kalenderwoche anzeigen")
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(.bar)
+        }
         .onChange(of: gruppierungRaw) { zeitraumFilter = nil }
         .onChange(of: scrollZiel) {
             // neu angelegten Auftrag sichtbar machen
@@ -77,29 +106,6 @@ struct AuftragListe: View {
         .searchable(text: $suche, prompt: "Nummer, Kunde, Ort, Container, Z-Nr., BC …")
         .navigationTitle("Aufträge")
         .toolbar {
-            ToolbarItem {
-                Picker("Gruppierung", selection: $gruppierungRaw) {
-                    ForEach(Gruppierung.allCases) { g in
-                        Text(g.rawValue).tag(g.rawValue)
-                    }
-                }
-                .pickerStyle(.menu)
-                .help("Aufträge nach Monat oder Kalenderwoche (Abholdatum) gruppieren")
-            }
-            if gruppierung != .keine {
-                ToolbarItem {
-                    Picker("Zeitraum", selection: $zeitraumFilter) {
-                        Text(gruppierung == .kw ? "Alle Wochen" : "Alle Monate").tag(nil as String?)
-                        Divider()
-                        ForEach(alleZeitraeume) { z in
-                            let jetzt = z.id == Zeitraeume.aktuell(nach: gruppierung)
-                            Text("\(z.titel) (\(z.auftraege.count))\(jetzt ? " – aktuell" : "")").tag(z.id as String?)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .help("Nur einen Monat bzw. eine Kalenderwoche anzeigen")
-                }
-            }
             ToolbarItem {
                 Picker("Status", selection: $statusFilter) {
                     Text("Alle Status").tag(nil as AuftragStatus?)
