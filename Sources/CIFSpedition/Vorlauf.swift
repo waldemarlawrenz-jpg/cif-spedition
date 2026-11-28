@@ -541,3 +541,75 @@ enum AuftragsMail {
                 betreff: "\(betreffLauf) \(a.nummer) · Ladetermin \(a.abholdatum.deutsch)", text: text)
     }
 }
+
+// MARK: - Container-Nummer prüfen (ISO 6346: 4 Buchstaben, 6 Ziffern, 1 Prüfziffer)
+
+enum ContainerNummer {
+    enum Ergebnis: Equatable {
+        case leer
+        case gueltig
+        case falschesFormat
+        case falschePruefziffer(richtig: Int)
+    }
+
+    /// Großbuchstaben, ohne Leerzeichen, Bindestriche und Punkte
+    static func bereinigt(_ text: String) -> String {
+        text.uppercased().filter { $0.isLetter || $0.isNumber }
+    }
+
+    private static func wert(_ c: Character) -> Int? {
+        if let z = c.wholeNumberValue { return z }
+        guard let ascii = c.asciiValue, c >= "A", c <= "Z" else { return nil }
+        // A = 10, dann fortlaufend – Vielfache von 11 werden übersprungen
+        var n = 10
+        var b: UInt8 = 65
+        while b < ascii {
+            n += 1
+            if n % 11 == 0 { n += 1 }
+            b += 1
+        }
+        return n
+    }
+
+    static func pruefen(_ text: String) -> Ergebnis {
+        let t = Array(bereinigt(text))
+        if t.isEmpty { return .leer }
+        guard t.count == 11,
+              t[0..<4].allSatisfy({ $0.isASCII && $0.isLetter }),
+              t[4..<11].allSatisfy({ $0.isASCII && $0.isNumber }),
+              "UJZ".contains(t[3]) else { return .falschesFormat }
+        var summe = 0
+        for i in 0..<10 {
+            guard let w = wert(t[i]) else { return .falschesFormat }
+            summe += w << i
+        }
+        let pruef = summe % 11 % 10
+        return pruef == t[10].wholeNumberValue ? .gueltig : .falschePruefziffer(richtig: pruef)
+    }
+
+    static func istGueltig(_ text: String) -> Bool { pruefen(text) == .gueltig }
+}
+
+/// Grüner Haken oder rotes Warnzeichen neben dem Feld
+struct ContainerPruefung: View {
+    let nummer: String
+
+    var body: some View {
+        switch ContainerNummer.pruefen(nummer) {
+        case .leer:
+            EmptyView()
+        case .gueltig:
+            Image(systemName: "checkmark.seal.fill")
+                .foregroundStyle(.green)
+                .help("Container-Nummer ist gültig")
+        case .falschesFormat:
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.red)
+                .help("Keine gültige Container-Nummer – Format: 4 Buchstaben (letzter U, J oder Z) + 7 Ziffern, z. B. CSQU3054383")
+        case .falschePruefziffer(let richtig):
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.red)
+                .help("Prüfziffer passt nicht – bei dieser Nummer müsste die letzte Ziffer \(richtig) sein. Bitte Nummer prüfen.")
+        }
+    }
+}
