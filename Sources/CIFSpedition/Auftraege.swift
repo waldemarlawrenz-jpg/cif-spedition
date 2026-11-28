@@ -468,12 +468,6 @@ struct AuftragZeile: View {
                     .font(.headline)
                     .foregroundStyle(auftrag.kunde == nil ? Color.secondary : Color.primary)
                     .lineLimit(1)
-                if !auftrag.containerNummer.isEmpty {
-                    Text(auftrag.containerNummer)
-                        .font(.callout.monospaced())
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
                 if !auftrag.reedereiKurz.isEmpty {
                     Text(auftrag.reedereiKurz)
                         .font(.headline)
@@ -487,7 +481,7 @@ struct AuftragZeile: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-                .help("Ladeort / Bestimmungshafen / Container / Abgangshafen mit Terminal")
+                .help("Ladedatum · Ladeort / Bestimmungshafen / Container / Abgangshafen mit Terminal")
             if auftrag.status.istOffen {
                 SchnellNummern(auftrag: auftrag)
                 SchrittKurzinfo(auftrag: auftrag)
