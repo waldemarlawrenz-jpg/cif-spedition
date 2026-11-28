@@ -161,6 +161,7 @@ enum AuftragsOrdner {
             ("Abholung", a.abholdatum.deutsch),
             ("Transportart", "\(a.transportart.rawValue), \(a.incoterm)"),
             ("Reederei / Frachtführer", a.frachtfuehrer?.name ?? ""),
+            ("Trucker", a.trucker?.name ?? ""),
             ("BC / Booking", a.bookingNummer),
             ("Z-Nummer", a.zNummer),
             ("Container", a.containerNummer),
