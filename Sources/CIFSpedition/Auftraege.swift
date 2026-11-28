@@ -271,6 +271,7 @@ struct AuftragDetail: View {
         .onChange(of: auftrag.bookingNummer) { auftrag.automatischeSchritte() }
         .onChange(of: auftrag.zNummer) { auftrag.automatischeSchritte() }
         .onChange(of: auftrag.transportart) { auftrag.automatischeSchritte() }
+        .onChange(of: auftrag.trucker?.persistentModelID) { auftrag.automatischeSchritte() }
         .onDisappear {
             // Ordner erst beim Verlassen umbenennen (nicht bei jedem Tastendruck)
             if !auftrag.ordnerPfad.isEmpty {
@@ -307,10 +308,11 @@ struct AuftragDetail: View {
                 Text("– keiner –").tag(nil as Partner?)
                 ForEach(kunden) { Text($0.name).tag($0 as Partner?) }
             }
-            Picker("Frachtführer / Reederei / Agent", selection: $auftrag.frachtfuehrer) {
+            Picker("Reederei / Frachtführer / Agent", selection: $auftrag.frachtfuehrer) {
                 Text("– keiner –").tag(nil as Partner?)
-                ForEach(dienstleister) { Text($0.name).tag($0 as Partner?) }
+                ForEach(dienstleister.filter { $0.rolle != .trucker }) { Text($0.name).tag($0 as Partner?) }
             }
+            TruckerAuswahl(auftrag: auftrag)
             TextField("Absender (Name, Adresse)", text: $auftrag.absender, axis: .vertical)
                 .lineLimit(2...5)
             TextField("Empfänger (Name, Adresse)", text: $auftrag.empfaenger, axis: .vertical)
