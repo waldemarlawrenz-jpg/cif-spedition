@@ -48,16 +48,28 @@ enum AuftragsOrdner {
         return pfad.isEmpty ? nil : URL(fileURLWithPath: pfad, isDirectory: true)
     }
 
-    static var unterordner: [String] {
-        Einstellung.ordnerUnterordner.wert
-            .split(separator: ",")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-    }
-
-    /// Unterordner, der mit der gegebenen Nummer beginnt, z. B. "5)" → "5) Frachtpapiere"
-    static func unterordnerName(beginntMit nr: String) -> String? {
-        unterordner.first { $0.hasPrefix(nr) }
+    /// CIF-Struktur der Unterordner. Ist ein Wert bekannt, steht er im Namen (wie bisher von Hand):
+    ///   1) Kunde : Zielort   2) BC-Nummer   3) Z-/BHT-Nummer   4) Dokumente   5) Containernummer   6) Auftragsnummer Kunde
+    /// (":" im Dateisystem wird im Finder als "/" angezeigt – genau wie bei den bestehenden Ordnern)
+    static func unterordner(fuer a: Auftrag) -> [String] {
+        func wert(_ text: String) -> String { bereinigt(text) }
+        let kunde = wert(a.kunde?.name ?? "")
+        let ziel = wert(a.zielort)
+        let eins: String
+        switch (kunde.isEmpty, ziel.isEmpty) {
+        case (false, false): eins = "\(kunde) : \(ziel)"
+        case (false, true): eins = kunde
+        case (true, false): eins = "Kunde : \(ziel)"
+        default: eins = "Kunde"
+        }
+        return [
+            "1) " + eins,
+            "2) " + (wert(a.bookingNummer).isEmpty ? "BC" : wert(a.bookingNummer)),
+            "3) " + (wert(a.zNummer).isEmpty ? "Z:BHT Nummer" : wert(a.zNummer)),
+            "4) Dokumente",
+            "5) " + (wert(a.containerNummer).isEmpty ? "Containernummer" : wert(a.containerNummer)),
+            "6) " + (wert(a.kundenReferenz).isEmpty ? "Auftragsnummer Kunde" : wert(a.kundenReferenz))
+        ]
     }
 
     static func basisWaehlen() -> URL? {
@@ -80,8 +92,10 @@ enum AuftragsOrdner {
     /// Nutzt einen vorhandenen Ordner, wenn er passt ("11", "11 November", "November" …), sonst "11"
     private static func passenderOrdner(in dir: URL, kurz: String, namen: [String]) -> URL {
         let inhalt = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        let ohneNull = kurz.hasPrefix("0") ? String(kurz.dropFirst()) : kurz
         let treffer = inhalt.first { n in
-            if n == kurz { return true }
+            if n == kurz || n == ohneNull { return true }
+            if n.hasPrefix(ohneNull + ")") { return true }
             if n.hasPrefix(kurz), let naechstes = n.dropFirst(kurz.count).first, !naechstes.isNumber { return true }
             let klein = n.lowercased()
             return namen.contains { klein.contains($0) }
@@ -89,13 +103,31 @@ enum AuftragsOrdner {
         return dir.appending(path: treffer ?? kurz, directoryHint: .isDirectory)
     }
 
+    /// Ist der Ordner selbst schon ein Jahresordner (heißt "2026" oder enthält Monatsordner wie "11) November")?
+    private static func istJahresordner(_ dir: URL, jahr: String) -> Bool {
+        if dir.lastPathComponent == jahr { return true }
+        let inhalt = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        // nur Ordner wie "11) November" oder "11 November" zählen (beginnen mit Ziffer + Monatsname)
+        return inhalt.contains { n in
+            guard n.first?.isNumber == true else { return false }
+            let klein = n.lowercased()
+            return (monateDE + monateEN).contains { klein.contains($0) }
+        }
+    }
+
     static func monatsOrdner(fuer datum: Date) -> URL? {
         guard let basis else { return nil }
         let k = Calendar.current.dateComponents([.year, .month], from: datum)
-        let jahr = passenderOrdner(in: basis, kurz: String(format: "%04ld", k.year ?? 0), namen: [])
+        let jahrText = String(format: "%04ld", k.year ?? 0)
+        let jahr = istJahresordner(basis, jahr: jahrText)
+            ? basis
+            : passenderOrdner(in: basis, kurz: jahrText, namen: [])
         let m = (k.month ?? 1) - 1
-        let namen = (0..<12).contains(m) ? [monateDE[m], monateEN[m]] : []
-        return passenderOrdner(in: jahr, kurz: String(format: "%02ld", k.month ?? 0), namen: namen)
+        guard (0..<12).contains(m) else { return nil }
+        let monat = passenderOrdner(in: jahr, kurz: String(format: "%02ld", m + 1), namen: [monateDE[m], monateEN[m]])
+        if FileManager.default.fileExists(atPath: monat.path) { return monat }
+        // neuer Monat im CIF-Stil: "12) Dezember"
+        return jahr.appending(path: "\(m + 1)) \(monateDE[m].capitalized)", directoryHint: .isDirectory)
     }
 
     static func vorhandeneNummern(fuer datum: Date) -> [String] {
@@ -111,11 +143,12 @@ enum AuftragsOrdner {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// "202601001 – Ehrenkirchen 15.01.26" (Abholort + Abholdatum, wie bisher bei CIF)
+    /// "202601001 : Ehrenkirchen 15.01.26" – im Finder "202601001 / Ehrenkirchen 15.01.26", wie bisher bei CIF
     static func ordnerName(fuer auftrag: Auftrag) -> String {
         let ort = bereinigt(auftrag.abholort)
-        guard !ort.isEmpty else { return auftrag.nummer }
-        return "\(auftrag.nummer) – \(ort) \(auftrag.abholdatum.kurz)"
+        return ort.isEmpty
+            ? "\(auftrag.nummer) : \(auftrag.abholdatum.kurz)"
+            : "\(auftrag.nummer) : \(ort) \(auftrag.abholdatum.kurz)"
     }
 
     /// Inhalt von "Auftragsinfo.txt" – damit Kollegen die Eckdaten auch ohne App im Ordner sehen
@@ -165,9 +198,18 @@ enum AuftragsOrdner {
             } else {
                 try fm.createDirectory(at: ziel, withIntermediateDirectories: true)
             }
-            for name in unterordner {
-                try fm.createDirectory(at: ziel.appending(path: name, directoryHint: .isDirectory),
-                                       withIntermediateDirectories: true)
+            // Unterordner anlegen bzw. umbenennen, wenn sich Kunde, BC, Z-Nummer usw. geändert haben
+            let vorhanden = (try? fm.contentsOfDirectory(atPath: ziel.path)) ?? []
+            for name in unterordner(fuer: auftrag) {
+                let nr = String(name.prefix(while: { $0 != ")" })) + ")"
+                let neu = ziel.appending(path: name, directoryHint: .isDirectory)
+                if let alt = vorhanden.first(where: { $0.hasPrefix(nr) }) {
+                    if alt != name, !fm.fileExists(atPath: neu.path) {
+                        try fm.moveItem(at: ziel.appending(path: alt), to: neu)
+                    }
+                } else {
+                    try fm.createDirectory(at: neu, withIntermediateDirectories: true)
+                }
             }
             auftrag.ordnerPfad = ziel.path
             infoSchreiben(auftrag)
@@ -180,26 +222,21 @@ enum AuftragsOrdner {
     static func oeffnen(_ auftrag: Auftrag, unterordner nr: String? = nil) {
         guard !auftrag.ordnerPfad.isEmpty else { return }
         var url = URL(fileURLWithPath: auftrag.ordnerPfad, isDirectory: true)
-        if let nr, let name = unterordnerName(beginntMit: nr) { url.append(path: name) }
+        let vorhanden = (try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []
+        if let nr, let name = vorhanden.first(where: { $0.hasPrefix(nr) }) { url.append(path: name) }
         NSWorkspace.shared.open(url)
     }
 
-    /// Ziel-URL für ein Dokument im passenden Unterordner, falls der Auftragsordner existiert
+    /// Ziel-URL für ein Dokument: immer in "4) Dokumente" (wie bei CIF), falls der Auftragsordner existiert
     static func dokumentZiel(_ auftrag: Auftrag?, unterordner nr: String, dateiname: String) -> URL? {
         guard let auftrag, !auftrag.ordnerPfad.isEmpty,
               FileManager.default.fileExists(atPath: auftrag.ordnerPfad) else { return nil }
         var url = URL(fileURLWithPath: auftrag.ordnerPfad, isDirectory: true)
         let vorhanden = (try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []
-        if !auftrag.ordnerVerwaltet {
-            // alter Auftragsordner: in "4) Dokumente" ablegen, sonst direkt in den Auftragsordner
-            if let doku = vorhanden.first(where: { $0.localizedCaseInsensitiveContains("dokument") }) {
-                url.append(path: doku, directoryHint: .isDirectory)
-            }
-        } else if let name = vorhanden.first(where: { $0.hasPrefix(nr) }) {
-            // passender Unterordner existiert schon
-            url.append(path: name, directoryHint: .isDirectory)
-        } else if let name = unterordnerName(beginntMit: nr) {
-            url.append(path: name, directoryHint: .isDirectory)
+        if let doku = vorhanden.first(where: { $0.localizedCaseInsensitiveContains("dokument") }) {
+            url.append(path: doku, directoryHint: .isDirectory)
+        } else if auftrag.ordnerVerwaltet {
+            url.append(path: "4) Dokumente", directoryHint: .isDirectory)
             try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         }
         return url.appending(path: dateiname)
