@@ -143,7 +143,7 @@ private func feldBox<Inhalt: View>(_ titel: String, @ViewBuilder _ inhalt: () ->
             .foregroundStyle(.secondary)
         inhalt()
     }
-    .frame(minWidth: 140, maxWidth: .infinity, alignment: .leading)
+    .frame(maxWidth: .infinity, alignment: .leading)
 }
 
 private func gruppe<Inhalt: View>(_ titel: String, _ symbol: String,
@@ -152,9 +152,10 @@ private func gruppe<Inhalt: View>(_ titel: String, _ symbol: String,
     return VStack(alignment: .leading, spacing: 8) {
         Label(titel, systemImage: symbol)
             .font(.subheadline.weight(.semibold))
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: 12) { felder }
-            VStack(alignment: .leading, spacing: 8) { felder }
+        // so viele Spalten wie Platz ist – nichts wird abgeschnitten
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 180), spacing: 12, alignment: .topLeading)],
+                  alignment: .leading, spacing: 8) {
+            felder
         }
     }
     .padding(10)
@@ -216,7 +217,8 @@ struct BuchungFelder: View {
             gruppe("Häfen & Closing", "clock") {
                 feldBox("Abgangshafen") { eingabe("z. B. Hamburg", $auftrag.abgangshafen) }
                 feldBox("Bestimmungshafen") { eingabe("z. B. Shanghai", $auftrag.zielort) }
-                feldBox("Closing (Terminal)") { OptionalDatum(datum: $auftrag.closing, mitUhrzeit: true) }
+                feldBox("CY-Closing (Terminal)") { OptionalDatum(datum: $auftrag.closing, mitUhrzeit: true) }
+                feldBox("Doc-Closing (SI / VGM)") { OptionalDatum(datum: $auftrag.docClosing, mitUhrzeit: true) }
             }
         }
     }
@@ -291,7 +293,7 @@ struct VorlaufFelder: View {
                 gruppe("Voll abgeben", "arrow.up.to.line") {
                     feldBox("Abgabeterminal") { AdressWahl(rolle: .terminal, auswahl: $auftrag.abgabeTerminal) }
                     feldBox("Abgabe-Referenz") { eingabe("Referenz", $auftrag.abgabeReferenz) }
-                    feldBox("Closing") { OptionalDatum(datum: $auftrag.closing, mitUhrzeit: true) }
+                    feldBox("CY-Closing") { OptionalDatum(datum: $auftrag.closing, mitUhrzeit: true) }
                 }
             }
         }
@@ -417,7 +419,8 @@ enum AuftragsMail {
             ("Bestimmungshafen", a.zielort),
             ("ETD", datum(a.etd)),
             ("ETA", datum(a.eta)),
-            ("Closing", datum(a.closing, uhrzeit: true))
+            ("CY-Closing", datum(a.closing, uhrzeit: true)),
+            ("Doc-Closing", datum(a.docClosing, uhrzeit: true))
         ]
     }
 
@@ -487,7 +490,7 @@ enum AuftragsMail {
             ("Schiff / Reise", a.schiffText),
             ("Reederei", a.frachtfuehrer?.name ?? ""),
             ("Booking-Nr.", l == .rueck ? a.bookingNummer : ""),
-            ("Closing", datum(a.closing, uhrzeit: true)),
+            ("CY-Closing", datum(a.closing, uhrzeit: true)),
             ("Zoll (MRN)", a.zNummer)
         ])
         let lkw = block("Transport", [
