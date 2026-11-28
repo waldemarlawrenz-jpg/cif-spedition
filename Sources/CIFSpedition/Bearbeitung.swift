@@ -193,15 +193,20 @@ extension Auftrag {
 
     /// Schritte aus den eingetragenen Feldern ableiten:
     /// Buchungsnummer → "bei Reederei gebucht" (LKW: Trucker, Luft: Airline) → Status "Gebucht";
+    /// Trucker ausgewählt → "Trucker gebucht";
     /// Z-Nummer → "Zoll erledigt". Wird das Feld wieder geleert, nimmt die App ihren eigenen Haken zurück.
     func automatischeSchritte(von name: String = Team.aktuell) {
-        let buchung: String
+        let truckerName = trucker?.name ?? ""
         switch transportart {
-        case .lkw: buchung = "trucker"
-        case .luft: buchung = "airline"
-        default: buchung = "reederei"
+        case .lkw:
+            regel("trucker", bookingNummer + truckerName, name)
+        case .luft:
+            regel("airline", bookingNummer, name)
+            regel("trucker", truckerName, name)
+        default:
+            regel("reederei", bookingNummer, name)
+            regel("trucker", truckerName, name)
         }
-        regel(buchung, bookingNummer, name)
         regel("zoll", zNummer, name)
     }
 
