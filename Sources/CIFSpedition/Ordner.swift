@@ -28,6 +28,16 @@ enum Nummernkreis {
         return s + String(format: "%0\(stellen)ld", hoechste + 1)
     }
 
+    /// Monat aus einer Auftragsnummer wie "2026-12-003" (für den passenden Monatsordner)
+    static func monat(aus nummer: String) -> Date? {
+        let ziffern = nummer.filter(\.isNumber)
+        guard ziffern.count >= 6,
+              let jahr = Int(ziffern.prefix(4)),
+              let m = Int(ziffern.dropFirst(4).prefix(2)),
+              (1...12).contains(m), jahr > 2000 else { return nil }
+        return Calendar.current.date(from: DateComponents(year: jahr, month: m, day: 1))
+    }
+
     /// Rechnungsnummer: R-Jahr-Laufnummer (fortlaufend über das Jahr)
     static func naechsteRechnungsnummer(vorhandene: [String], datum: Date = Date()) -> String {
         let jahr = Calendar.current.component(.year, from: datum)
@@ -186,7 +196,7 @@ enum AuftragsOrdner {
     static func anlegenOderAktualisieren(_ auftrag: Auftrag) -> String? {
         // importierte Ordner nie verändern
         if !auftrag.ordnerVerwaltet { return nil }
-        guard let monat = monatsOrdner(fuer: auftrag.datum) else {
+        guard let monat = monatsOrdner(fuer: Nummernkreis.monat(aus: auftrag.nummer) ?? auftrag.datum) else {
             return "Kein Basisordner gewählt (Einstellungen → Nummern & Ordner)."
         }
         let fm = FileManager.default
