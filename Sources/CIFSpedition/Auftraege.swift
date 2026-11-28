@@ -11,12 +11,14 @@ struct AuftragListe: View {
 
     @State private var suche = ""
     @State private var statusFilter: AuftragStatus?
+    @State private var schrittFilter: String?
     @State private var loeschKandidat: Auftrag?
     @State private var meldung: String?
 
     private var gefiltert: [Auftrag] {
         auftraege.filter { a in
             (statusFilter == nil || a.status == statusFilter) &&
+            (schrittFilter == nil || (a.status.istOffen && a.naechsterSchritt?.id == schrittFilter)) &&
             (suche.isEmpty || [a.nummer, a.kunde?.name ?? "", a.abholort, a.zielort,
                                a.kundenReferenz, a.blNummer, a.containerNummer, a.bookingNummer, a.zNummer]
                 .joined(separator: " ")
@@ -46,6 +48,17 @@ struct AuftragListe: View {
                     }
                 }
                 .pickerStyle(.menu)
+            }
+            ToolbarItem {
+                Picker("Als Nächstes", selection: $schrittFilter) {
+                    Text("Alle Schritte").tag(nil as String?)
+                    Divider()
+                    ForEach(Ablauf.alleSchritte) { s in
+                        Text("Wartet auf: \(s.titel)").tag(s.id as String?)
+                    }
+                }
+                .pickerStyle(.menu)
+                .help("Offene Aufträge nach dem nächsten offenen Schritt filtern, z. B. „BL an Kunden geschickt“")
             }
             ToolbarItem {
                 Button(action: importieren) {
@@ -81,13 +94,16 @@ struct AuftragListe: View {
     }
 
     private func importieren() {
-        var basis = AuftragsOrdner.basis
-        if basis == nil, let gewaehlt = AuftragsOrdner.basisWaehlen() {
-            UserDefaults.standard.set(gewaehlt.path, forKey: Einstellung.ordnerBasis.rawValue)
-            basis = gewaehlt
-        }
-        guard let basis else { return }
-        let ergebnis = AuftragsImport.importieren(aus: basis, in: context)
+        // Ordner jedes Mal wählen lassen (z. B. "2026" auf dem Schreibtisch oder der iCloud-Basisordner)
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Importieren"
+        panel.message = "Ordner mit den bestehenden Auftragsordnern wählen (z. B. „2026“). Eine Datei „CIF-Kunden.csv“ darin wird für die Kunden verwendet."
+        if let basis = AuftragsOrdner.basis { panel.directoryURL = basis }
+        guard panel.runModal() == .OK, let ordner = panel.url else { return }
+        let ergebnis = AuftragsImport.importieren(aus: ordner, in: context)
         meldung = ergebnis.text
     }
 
@@ -119,6 +135,9 @@ struct AuftragZeile: View {
             .font(.caption)
             .foregroundStyle(.secondary)
             .lineLimit(1)
+            if auftrag.status.istOffen {
+                SchrittKurzinfo(auftrag: auftrag)
+            }
         }
         .padding(.vertical, 3)
     }
@@ -139,6 +158,7 @@ struct AuftragDetail: View {
     var body: some View {
         Form {
             allgemein
+            BearbeitungSection(auftrag: auftrag)
             beteiligte
             route
             ware
@@ -431,6 +451,7 @@ struct AuftragDetail: View {
         context.insert(r)
         r.auftrag = auftrag
         auftrag.status = .abgerechnet
+        auftrag.setzeSchritt("rechnung", erledigt: true, notiz: r.nummer)
         try? context.save()
     }
 }
