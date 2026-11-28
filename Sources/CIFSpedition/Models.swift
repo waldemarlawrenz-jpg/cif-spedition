@@ -14,17 +14,29 @@ enum PartnerRolle: String, CaseIterable, Identifiable, Codable {
 
 enum AuftragStatus: String, CaseIterable, Identifiable, Codable {
     case angelegt = "Angelegt"
-    case angeboten = "Angeboten"
-    case gebucht = "Gebucht"
-    case unterwegs = "Unterwegs"
-    case zugestellt = "Zugestellt"
+    case gebuchtReeder = "Gebucht Reeder"
+    case gebuchtTrucker = "Gebucht Trucker"
+    case geladen = "Geladen"
+    case zolldocs = "Zolldocs erledigt"
+    case blVersendet = "BL versendet"
     case abgerechnet = "Abgerechnet"
     case storniert = "Storniert"
     case archiviert = "Archiviert"
     var id: Self { self }
 
     var istOffen: Bool {
-        [.angelegt, .angeboten, .gebucht, .unterwegs].contains(self)
+        [.angelegt, .gebuchtReeder, .gebuchtTrucker, .geladen, .zolldocs, .blVersendet].contains(self)
+    }
+
+    /// Gespeicherte Werte älterer Versionen übernehmen
+    static func ausGespeichert(_ text: String) -> AuftragStatus {
+        if let s = AuftragStatus(rawValue: text) { return s }
+        switch text {
+        case "Gebucht": return .gebuchtReeder
+        case "Unterwegs": return .geladen
+        case "Zugestellt": return .blVersendet
+        default: return .angelegt   // u. a. "Angeboten"
+        }
     }
 }
 
@@ -160,7 +172,7 @@ final class Auftrag {
     }
 
     var status: AuftragStatus {
-        get { AuftragStatus(rawValue: statusRaw) ?? .angelegt }
+        get { AuftragStatus.ausGespeichert(statusRaw) }
         set { statusRaw = newValue.rawValue }
     }
 
