@@ -326,25 +326,29 @@ struct SchrittZeile: View {
                 }
             }
             Spacer()
-            TextField(vorlage.hinweis, text: Binding(
-                get: { auftrag.schritt(vorlage.id)?.notiz ?? "" },
-                set: { auftrag.setzeNotiz(vorlage.id, $0) }
-            ))
-            .textFieldStyle(.roundedBorder)
-            .frame(width: 200)
-            .labelsHidden()
-
-            Menu {
-                ForEach(team, id: \.self) { name in
-                    Button(name) { auftrag.setzeMitarbeiter(vorlage.id, name) }
-                }
-            } label: {
-                Image(systemName: "person.crop.circle")
+            // Notizfeld nur beim nächsten Schritt, bei erledigten oder wenn schon etwas drinsteht
+            if erledigt || !(eintrag?.notiz.isEmpty ?? true) || vorlage.id == auftrag.naechsterSchritt?.id {
+                TextField(vorlage.hinweis, text: Binding(
+                    get: { auftrag.schritt(vorlage.id)?.notiz ?? "" },
+                    set: { auftrag.setzeNotiz(vorlage.id, $0) }
+                ))
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 200)
+                .labelsHidden()
             }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            .disabled(!erledigt)
-            .help("Erledigt von … ändern")
+
+            if erledigt {
+                Menu {
+                    ForEach(team, id: \.self) { name in
+                        Button(name) { auftrag.setzeMitarbeiter(vorlage.id, name) }
+                    }
+                } label: {
+                    Image(systemName: "person.crop.circle")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("Erledigt von … ändern")
+            }
         }
     }
 }
