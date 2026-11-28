@@ -186,7 +186,11 @@ struct ContainertypWahl: View {
                 }
             }
             .labelsHidden()
-            Stepper("\(auftrag.containerAnzahl) ×", value: $auftrag.containerAnzahl, in: 1...99)
+            .fixedSize()
+            Text("\(auftrag.containerAnzahl) ×")
+                .monospacedDigit()
+            Stepper("Anzahl", value: $auftrag.containerAnzahl, in: 1...99)
+                .labelsHidden()
                 .fixedSize()
                 .help("Anzahl Container")
         }
