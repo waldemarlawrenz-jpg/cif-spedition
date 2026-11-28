@@ -15,6 +15,8 @@ struct Arbeitsschritt: Codable, Hashable, Identifiable {
     var notiz: String = ""
     /// true = von der App gesetzt (z. B. weil eine Buchungsnummer eingetragen wurde)
     var automatisch: Bool?
+    /// true = Schritt bewusst übersprungen (zählt als erledigt)
+    var uebersprungen: Bool?
 
     /// Für die Anzeige: Haken aus der Übernahme der alten Aufträge oder von der App heißen "automatisch"
     var anzeigeName: String {
@@ -215,6 +217,7 @@ extension Auftrag {
             s.erledigtAm = erledigt ? Date() : nil
             s.erledigtVon = erledigt ? name : ""
             s.automatisch = nil
+            s.uebersprungen = nil
             if let notiz, !notiz.isEmpty { s.notiz = notiz }
         }
         if erledigt {
@@ -255,6 +258,17 @@ extension Auftrag {
         default: teile = []
         }
         return (teile + [notiz]).filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    /// Schritt wird nicht gebraucht → überspringen (zählt wie erledigt, ist aber als übersprungen markiert)
+    func ueberspringen(_ id: String, von name: String = Team.aktuell) {
+        aendern(id) { s in
+            s.erledigtAm = Date()
+            s.erledigtVon = name
+            s.automatisch = nil
+            s.uebersprungen = true
+        }
+        statusNachziehen()
     }
 
     func setzeNotiz(_ id: String, _ text: String) {
