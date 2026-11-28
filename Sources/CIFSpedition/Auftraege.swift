@@ -252,6 +252,7 @@ struct AuftragListe: View {
                 context.delete(a)
                 try? context.save()
             }
+            .keyboardShortcut(.defaultAction)
         } message: { _ in
             Text("Packstücke und Kalkulation werden mitgelöscht. Rechnungen und der Auftragsordner bleiben erhalten.")
         }
@@ -262,6 +263,7 @@ struct AuftragListe: View {
                 auswahl = nil
                 try? context.save()
             }
+            .keyboardShortcut(.defaultAction)
         } message: {
             Text("Packstücke und Kalkulation werden mitgelöscht. Rechnungen und die Auftragsordner bleiben erhalten.")
         }
