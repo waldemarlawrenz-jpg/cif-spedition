@@ -199,6 +199,8 @@ final class Auftrag {
     var bookingNummer: String = ""
     /// Schiff und Reise (aus der Buchungsbestätigung)
     var schiff: String = ""
+    /// Abgangshafen (abholort ist der Ladeort, zielort der Bestimmungshafen)
+    var abgangshafen: String = ""
     var reise: String = ""
     /// Z-Nummer (Zoll)
     var zNummer: String = ""
