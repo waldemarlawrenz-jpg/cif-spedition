@@ -72,16 +72,19 @@ enum Ablauf {
     static let see: [SchrittVorlage] = [
         .init(id: "auftrag", titel: "Auftrag vom Kunden erhalten", symbol: "tray.and.arrow.down"),
         .init(id: "reederei", titel: "Bei Reederei gebucht (BC erhalten)", symbol: "ferry",
-              hinweis: "Reederei / BC-Nr.", status: .gebucht),
+              hinweis: "Reederei / BC-Nr.", status: .gebuchtReeder),
         .init(id: "bcKunde", titel: "BC an Kunden geschickt", symbol: "paperplane"),
-        .init(id: "trucker", titel: "Trucker gebucht", symbol: "truck.box", hinweis: "Trucker / Ladetermin"),
-        .init(id: "verladung", titel: "Container geladen / am Terminal", symbol: "shippingbox"),
-        .init(id: "zoll", titel: "Zoll / Ausfuhr erledigt", symbol: "checkmark.seal", hinweis: "MRN / Z-Nr."),
+        .init(id: "trucker", titel: "Trucker gebucht", symbol: "truck.box", hinweis: "Trucker / Ladetermin",
+              status: .gebuchtTrucker),
+        .init(id: "verladung", titel: "Container geladen / am Terminal", symbol: "shippingbox", status: .geladen),
+        .init(id: "zoll", titel: "Zoll / Ausfuhr erledigt", symbol: "checkmark.seal", hinweis: "MRN / Z-Nr.",
+              status: .zolldocs),
         .init(id: "si", titel: "SI & VGM an Reederei geschickt", symbol: "doc.text"),
         .init(id: "blEntwurf", titel: "BL-Entwurf geprüft & freigegeben", symbol: "doc.text.magnifyingglass"),
         .init(id: "verschifft", titel: "Container verschifft", symbol: "water.waves",
-              hinweis: "Schiff / Abfahrt", status: .unterwegs),
-        .init(id: "bl", titel: "BL an Kunden geschickt", symbol: "envelope", hinweis: "Original / Seaway / Telex"),
+              hinweis: "Schiff / Abfahrt"),
+        .init(id: "bl", titel: "BL an Kunden geschickt", symbol: "envelope", hinweis: "Original / Seaway / Telex",
+              status: .blVersendet),
         .init(id: "rechnung", titel: "Rechnung geschrieben", symbol: "eurosign.circle",
               hinweis: "Rechnungsnr.", status: .abgerechnet),
         .init(id: "bezahlt", titel: "Zahlung eingegangen", symbol: "banknote")
@@ -90,11 +93,12 @@ enum Ablauf {
     static let lkw: [SchrittVorlage] = [
         .init(id: "auftrag", titel: "Auftrag vom Kunden erhalten", symbol: "tray.and.arrow.down"),
         .init(id: "trucker", titel: "Trucker gebucht", symbol: "truck.box",
-              hinweis: "Trucker / Ladetermin", status: .gebucht),
+              hinweis: "Trucker / Ladetermin", status: .gebuchtTrucker),
         .init(id: "bcKunde", titel: "Auftragsbestätigung an Kunden geschickt", symbol: "paperplane"),
-        .init(id: "zoll", titel: "Zoll erledigt (falls nötig)", symbol: "checkmark.seal", hinweis: "MRN / T1"),
-        .init(id: "abgeholt", titel: "Ware abgeholt", symbol: "shippingbox", status: .unterwegs),
-        .init(id: "zugestellt", titel: "Zugestellt / CMR zurück", symbol: "checkmark.circle", status: .zugestellt),
+        .init(id: "zoll", titel: "Zoll erledigt (falls nötig)", symbol: "checkmark.seal", hinweis: "MRN / T1",
+              status: .zolldocs),
+        .init(id: "abgeholt", titel: "Ware abgeholt", symbol: "shippingbox", status: .geladen),
+        .init(id: "zugestellt", titel: "Zugestellt / CMR zurück", symbol: "checkmark.circle"),
         .init(id: "rechnung", titel: "Rechnung geschrieben", symbol: "eurosign.circle",
               hinweis: "Rechnungsnr.", status: .abgerechnet),
         .init(id: "bezahlt", titel: "Zahlung eingegangen", symbol: "banknote")
@@ -102,12 +106,13 @@ enum Ablauf {
 
     static let luft: [SchrittVorlage] = [
         .init(id: "auftrag", titel: "Auftrag vom Kunden erhalten", symbol: "tray.and.arrow.down"),
-        .init(id: "airline", titel: "Bei Airline gebucht", symbol: "airplane", hinweis: "Airline / Flug", status: .gebucht),
+        .init(id: "airline", titel: "Bei Airline gebucht", symbol: "airplane", hinweis: "Airline / Flug", status: .gebuchtReeder),
         .init(id: "bcKunde", titel: "Buchung an Kunden geschickt", symbol: "paperplane"),
-        .init(id: "trucker", titel: "Vorlauf gebucht", symbol: "truck.box", hinweis: "Trucker / Termin"),
-        .init(id: "zoll", titel: "Zoll / Ausfuhr erledigt", symbol: "checkmark.seal", hinweis: "MRN"),
-        .init(id: "awb", titel: "AWB erstellt & an Kunden geschickt", symbol: "envelope"),
-        .init(id: "abgeflogen", titel: "Abgeflogen", symbol: "airplane.departure", status: .unterwegs),
+        .init(id: "trucker", titel: "Vorlauf gebucht", symbol: "truck.box", hinweis: "Trucker / Termin",
+              status: .gebuchtTrucker),
+        .init(id: "zoll", titel: "Zoll / Ausfuhr erledigt", symbol: "checkmark.seal", hinweis: "MRN", status: .zolldocs),
+        .init(id: "awb", titel: "AWB erstellt & an Kunden geschickt", symbol: "envelope", status: .blVersendet),
+        .init(id: "abgeflogen", titel: "Abgeflogen", symbol: "airplane.departure"),
         .init(id: "rechnung", titel: "Rechnung geschrieben", symbol: "eurosign.circle",
               hinweis: "Rechnungsnr.", status: .abgerechnet),
         .init(id: "bezahlt", titel: "Zahlung eingegangen", symbol: "banknote")
@@ -128,7 +133,8 @@ enum Ablauf {
     }
 
     /// Reihenfolge, in der der Status nur vorwärts nachgezogen wird
-    static let statusReihenfolge: [AuftragStatus] = [.angelegt, .angeboten, .gebucht, .unterwegs, .zugestellt, .abgerechnet]
+    static let statusReihenfolge: [AuftragStatus] = [.angelegt, .gebuchtReeder, .gebuchtTrucker, .geladen,
+                                                      .zolldocs, .blVersendet, .abgerechnet]
 }
 
 // MARK: - Team
