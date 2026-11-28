@@ -235,11 +235,17 @@ extension Auftrag {
         let notiz = schritt(id)?.notiz ?? ""
         let teile: [String]
         switch id {
-        case "auftrag": teile = [kundenReferenz.isEmpty ? "" : "Ref. \(kundenReferenz)"]
+        case "auftrag":
+            teile = [kunde.map { $0.kundennummer > 0 ? "\($0.kundennummer) \($0.name)" : $0.name } ?? "",
+                     "Ladung \(abholdatum.kurz)", ladestelle?.name ?? "",
+                     kundenReferenz.isEmpty ? "" : "Ref. \(kundenReferenz)"]
         case "reederei", "airline":
-            teile = [frachtfuehrer?.name ?? "", bookingNummer.isEmpty ? "" : "BC \(bookingNummer)"]
-        case "trucker": teile = [trucker?.name ?? "", trucker == nil ? "" : abholdatum.kurz]
+            teile = [frachtfuehrer?.name ?? "", bookingNummer.isEmpty ? "" : "BC \(bookingNummer)", schiff]
+        case "trucker":
+            teile = [trucker?.name ?? "", trucker == nil ? "" : abholdatum.kurz,
+                     leerdepot.map { "Depot \($0.name)" } ?? "", abgabeTerminal.map { "→ \($0.name)" } ?? ""]
         case "verladung": teile = [containerNummer]
+        case "verschifft": teile = [schiff, reise]
         case "zoll": teile = [zNummer]
         case "bl", "awb": teile = [blNummer]
         case "zugestellt": teile = [zustelldatum.kurz]
