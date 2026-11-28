@@ -119,6 +119,7 @@ struct RechnungDetail: View {
                     set: { neu in
                         rechnung.bezahlt = neu
                         rechnung.bezahltAm = neu ? Date() : nil
+                        rechnung.auftrag?.setzeSchritt("bezahlt", erledigt: neu, notiz: neu ? rechnung.nummer : nil)
                     }
                 ))
                 if let am = rechnung.bezahltAm {
