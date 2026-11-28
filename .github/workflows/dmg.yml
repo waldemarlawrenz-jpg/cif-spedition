@@ -5,6 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   dmg:
     runs-on: macos-15
@@ -16,3 +19,13 @@ jobs:
         with:
           name: CIF-Spedition-DMG
           path: CIF-Spedition.dmg
+      # Für das Selbst-Update der App: jeden Build als neuestes Release veröffentlichen
+      - name: Als Release veröffentlichen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "${{ github.run_number }}" > version.txt
+          gh release create "build-${{ github.run_number }}" CIF-Spedition.dmg version.txt \
+            --title "CIF Spedition Build ${{ github.run_number }}" \
+            --notes "Automatisch gebaut aus ${{ github.sha }}" \
+            --latest
