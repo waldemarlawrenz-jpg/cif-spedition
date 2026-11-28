@@ -24,10 +24,11 @@ extension AuftragStatus {
     var farbe: Color {
         switch self {
         case .angelegt: .gray
-        case .angeboten: .purple
-        case .gebucht: .blue
-        case .unterwegs: .orange
-        case .zugestellt: .green
+        case .gebuchtReeder: .blue
+        case .gebuchtTrucker: .indigo
+        case .geladen: .orange
+        case .zolldocs: .purple
+        case .blVersendet: .pink
         case .abgerechnet: .teal
         case .storniert: .red
         case .archiviert: .brown
