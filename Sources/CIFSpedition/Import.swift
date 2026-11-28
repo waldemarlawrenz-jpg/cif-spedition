@@ -46,6 +46,12 @@ struct KundenEintrag {
     var ustId = ""
     var email = ""
     var notizen = ""
+    /// Kundennummer aus sevDesk (0 = keine Angabe)
+    var kundennummer = 0
+    var telefon = ""
+    var ansprechpartner = ""
+    /// sevDesk: "Kunde", "Lieferant", "Partner" (leer bei der eigenen Liste)
+    var kategorie = ""
 }
 
 enum Kundenliste {
@@ -62,37 +68,98 @@ enum Kundenliste {
         return nil
     }
 
-    /// Semikolon-getrennt, erste Zeile = Überschriften (Name;Suchbegriffe;Strasse;PLZ;Ort;Land;USt-IdNr.;E-Mail;Notizen)
+    /// CSV in Zeilen und Felder zerlegen. Felder dürfen in Anführungszeichen stehen
+    /// (dann auch mit Semikolon oder Zeilenumbruch im Text), "" steht für ein Anführungszeichen.
+    static func csvZeilen(_ text: String, trenner: Character = ";") -> [[String]] {
+        var zeilen: [[String]] = []
+        var felder: [String] = []
+        var feld = ""
+        var inAnfuehrung = false
+        let zeichen = Array(text)
+        var i = 0
+        func zeileFertig() {
+            felder.append(feld.trimmingCharacters(in: .whitespaces))
+            feld = ""
+            if felder.contains(where: { !$0.isEmpty }) { zeilen.append(felder) }
+            felder = []
+        }
+        while i < zeichen.count {
+            let c = zeichen[i]
+            if inAnfuehrung {
+                if c == "\"" {
+                    if i + 1 < zeichen.count, zeichen[i + 1] == "\"" {
+                        feld.append("\"")
+                        i += 1
+                    } else {
+                        inAnfuehrung = false
+                    }
+                } else {
+                    feld.append(c)
+                }
+            } else if c == "\"" {
+                inAnfuehrung = true
+            } else if c == trenner {
+                felder.append(feld.trimmingCharacters(in: .whitespaces))
+                feld = ""
+            } else if c.isNewline {
+                zeileFertig()
+            } else if c != "\u{FEFF}" {
+                // U+FEFF: unsichtbare Markierung am Dateianfang (sevDesk schreibt sie sogar doppelt)
+                feld.append(c)
+            }
+            i += 1
+        }
+        zeileFertig()
+        return zeilen
+    }
+
+    /// Liest die eigene Liste (Name;Suchbegriffe;Strasse;PLZ;Ort;Land;USt-IdNr.;E-Mail;Notizen)
+    /// und genauso den Kontakte-Export aus sevDesk („Exportieren › CSV (Excel)“).
+    /// Erste Zeile = Überschriften, die Reihenfolge der Spalten ist egal.
     static func laden(_ url: URL) -> [KundenEintrag] {
         guard let daten = try? Data(contentsOf: url) else { return [] }
         let text = String(data: daten, encoding: .utf8) ?? String(data: daten, encoding: .isoLatin1) ?? ""
-        var zeilen = text.components(separatedBy: .newlines).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        var zeilen = csvZeilen(text)
         guard !zeilen.isEmpty else { return [] }
-        let kopf = zeilen.removeFirst().split(separator: ";", omittingEmptySubsequences: false)
-            .map { AuftragsImport.schluessel(String($0)) }
+        let kopf = zeilen.removeFirst().map { AuftragsImport.schluessel($0) }
         func spalte(_ namen: String...) -> Int? {
             namen.lazy.compactMap { n in kopf.firstIndex(of: AuftragsImport.schluessel(n)) }.first
         }
-        let iName = spalte("Name") ?? 0
+        let iOrganisation = spalte("Organisation")
+        let iName = spalte("Name") ?? iOrganisation ?? 0
+        let iVorname = spalte("Vorname")
+        let iNachname = spalte("Nachname")
         let iSuch = spalte("Suchbegriffe", "Aliase")
         let iStr = spalte("Strasse", "Straße")
         let iPlz = spalte("PLZ")
         let iOrt = spalte("Ort")
         let iLand = spalte("Land")
-        let iUst = spalte("USt-IdNr.", "UStId", "USt-ID")
+        let iUst = spalte("USt-IdNr.", "UStId", "USt-ID", "UmSt.-ID")
         let iMail = spalte("E-Mail", "Email")
-        let iNotiz = spalte("Notizen", "Notiz")
+        let iNotiz = spalte("Notizen", "Notiz", "Beschreibung")
+        let iNummer = spalte("Kunden-Nr.", "Kundennummer", "Kd-Nr.")
+        let iTelefon = spalte("Telefon")
+        let iMobil = spalte("Mobil")
+        let iKategorie = spalte("Kategorie")
 
-        return zeilen.compactMap { zeile in
-            let f = zeile.split(separator: ";", omittingEmptySubsequences: false)
-                .map { $0.trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "\""))) }
+        return zeilen.compactMap { f in
             func w(_ i: Int?) -> String { guard let i, i < f.count else { return "" }; return f[i] }
             var e = KundenEintrag()
+            let person = [w(iVorname), w(iNachname)].filter { !$0.isEmpty }.joined(separator: " ")
             e.name = w(iName)
+            if e.name.isEmpty {
+                // Privatperson ohne Firma: der Name der Person ist der Kundenname
+                e.name = person
+            } else {
+                e.ansprechpartner = person
+            }
             guard !e.name.isEmpty else { return nil }
             e.suchbegriffe = w(iSuch).split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
             e.strasse = w(iStr); e.plz = w(iPlz); e.ort = w(iOrt); e.land = w(iLand)
             e.ustId = w(iUst); e.email = w(iMail); e.notizen = w(iNotiz)
+            e.kundennummer = Int(w(iNummer)) ?? 0
+            e.telefon = w(iTelefon).isEmpty ? w(iMobil) : w(iTelefon)
+            e.kategorie = w(iKategorie)
             return e
         }
     }
@@ -306,7 +373,98 @@ enum AuftragsImport {
         setze(\.ustId, e.ustId)
         setze(\.email, e.email)
         setze(\.notizen, e.notizen)
+        setze(\.telefon, e.telefon)
+        setze(\.ansprechpartner, e.ansprechpartner)
         return geaendert
+    }
+
+    // MARK: - Kunden aus sevDesk
+
+    /// Rechtsformen und Füllwörter, die beim Vergleich von Firmennamen nicht zählen
+    private static let rechtsformen: Set<String> = [
+        "gmbh", "mbh", "co", "kg", "ag", "ev", "bv", "nv", "ltd", "ug", "ohg", "gbr", "ek", "inc", "llc",
+        "as", "aps", "ab", "sa", "sarl", "srl", "spa", "und"
+    ]
+
+    /// Vergleichsschlüssel ohne Rechtsform: „ABP GmbH“ == „ABP“ == „A.B.P. GmbH & Co. KG“
+    static func kernSchluessel(_ name: String) -> String {
+        let woerter = name.lowercased()
+            .components(separatedBy: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "&,/")))
+            .map { schluessel($0) }
+            .filter { !$0.isEmpty && !rechtsformen.contains($0) }
+        return woerter.joined()
+    }
+
+    /// Kunden aus dem sevDesk-Export anlegen bzw. ergänzen – mit denselben Kundennummern wie in sevDesk.
+    /// Vorhandene Eingaben bleiben stehen, nur leere Felder werden gefüllt. Es wird nichts gelöscht.
+    @MainActor
+    static func kundenImportieren(aus url: URL, in context: ModelContext) -> String {
+        let eintraege = Kundenliste.laden(url)
+        guard !eintraege.isEmpty else {
+            return "In der Datei wurden keine Kontakte gefunden. Bitte in sevDesk unter „Kontakte“ mit „Exportieren › CSV (Excel)“ exportieren und diese Datei wählen."
+        }
+        let alle = (try? context.fetch(FetchDescriptor<Partner>())) ?? []
+        let kunden = alle.filter { $0.rolle == .kunde }
+        var nachName: [String: Partner] = [:]
+        var nachKern: [String: Partner] = [:]
+        var nachNummer: [Int: Partner] = [:]
+        for p in kunden {
+            let s = schluessel(p.name)
+            if nachName[s] == nil { nachName[s] = p }
+            let k = kernSchluessel(p.name)
+            if !k.isEmpty, nachKern[k] == nil { nachKern[k] = p }
+            if p.kundennummer > 0 { nachNummer[p.kundennummer] = p }
+        }
+
+        var neu = 0
+        var ergaenzt = 0
+        var andere = 0
+        var vergeben = Set<ObjectIdentifier>()
+        for e in eintraege {
+            // Lieferanten und sonstige Kontakte sind keine Kunden
+            if !e.kategorie.isEmpty, schluessel(e.kategorie) != "kunde" {
+                andere += 1
+                continue
+            }
+            let kern = kernSchluessel(e.name)
+            let partner: Partner
+            var istNeu = false
+            // Jeder sevDesk-Kunde bleibt ein eigener Kunde: ein schon zugeordneter Partner wird nicht noch einmal genommen
+            if let p = nachName[schluessel(e.name)], !vergeben.contains(ObjectIdentifier(p)) {
+                partner = p
+            } else if !kern.isEmpty, let p = nachKern[kern], !vergeben.contains(ObjectIdentifier(p)) {
+                // gleiche Firma, bisher ohne Rechtsform geschrieben → Name wie in sevDesk
+                partner = p
+                partner.name = e.name
+            } else {
+                partner = Partner(name: e.name, rolle: .kunde)
+                context.insert(partner)
+                istNeu = true
+                neu += 1
+            }
+            vergeben.insert(ObjectIdentifier(partner))
+
+            var geaendert = ergaenzen(partner, mit: e)
+            if e.kundennummer > 0, partner.kundennummer != e.kundennummer {
+                // Die Nummer aus sevDesk gilt. Hatte sie bisher ein anderer Kunde, bekommt der eine neue.
+                if let anderer = nachNummer[e.kundennummer], anderer !== partner { anderer.kundennummer = 0 }
+                if partner.kundennummer > 0, nachNummer[partner.kundennummer] === partner {
+                    nachNummer[partner.kundennummer] = nil
+                }
+                partner.kundennummer = e.kundennummer
+                nachNummer[e.kundennummer] = partner
+                geaendert = true
+            }
+            if geaendert && !istNeu { ergaenzt += 1 }
+        }
+        try? context.save()
+        // Kunden ohne Nummer (z. B. verdrängte) bekommen die nächste freie
+        Kundennummern.vergeben(context)
+
+        var zeilen = ["\(neu) Kunden neu angelegt.", "\(ergaenzt) vorhandene Kunden ergänzt (Nummer, Adresse, USt-IdNr.)."]
+        if andere > 0 { zeilen.append("\(andere) Lieferanten und sonstige Kontakte übersprungen.") }
+        zeilen.append("Die Kundennummern sind dieselben wie in sevDesk.")
+        return zeilen.joined(separator: "\n")
     }
 
     // MARK: - Ordner finden
