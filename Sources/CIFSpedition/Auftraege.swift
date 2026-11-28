@@ -11,90 +11,139 @@ struct AuftragListe: View {
 
     @State private var suche = ""
     @State private var statusFilter: AuftragStatus?
-    @State private var schrittFilter: String?
-    @AppStorage("auftragGruppierung") private var gruppierungRaw = Gruppierung.monat.rawValue
-    @State private var zeitraumFilter: String?
+    @AppStorage("auftragGruppierung") private var gruppierungRaw = Gruppierung.kw.rawValue
+    @State private var stichtag = Date()
+    @State private var kachel: Kachelfilter?
     @State private var scrollZiel: PersistentIdentifier?
     @State private var loeschKandidat: Auftrag?
     @State private var meldung: String?
 
-    private var gefiltert: [Auftrag] {
-        auftraege.filter { a in
-            (statusFilter == nil || a.status == statusFilter) &&
-            (schrittFilter == nil || (a.status.istOffen && a.naechsterSchritt?.id == schrittFilter)) &&
-            (suche.isEmpty || [a.nummer, a.kunde?.name ?? "", a.abholort, a.zielort,
-                               a.kundenReferenz, a.blNummer, a.containerNummer, a.bookingNummer, a.zNummer]
-                .joined(separator: " ")
-                .localizedCaseInsensitiveContains(suche))
+    enum Kachelfilter { case bl, trucker, rechnung }
+
+    struct Gruppe: Identifiable {
+        let id: String
+        let titel: String
+        let untertitel: String
+        let auftraege: [Auftrag]
+    }
+
+    private var gruppierung: Gruppierung { Gruppierung(rawValue: gruppierungRaw) ?? .kw }
+    private var kal: Calendar { Zeitraeume.kalender }
+
+    // MARK: Daten
+
+    /// Aufträge der gewählten Woche / des Monats (bei einer Suche: alle Treffer)
+    private var imZeitraum: [Auftrag] {
+        let intervall: DateInterval? = switch gruppierung {
+        case .kw: kal.dateInterval(of: .weekOfYear, for: stichtag)
+        case .monat: kal.dateInterval(of: .month, for: stichtag)
+        case .keine: nil
+        }
+        return auftraege.filter { a in
+            let passtZeit = !suche.isEmpty || intervall?.contains(a.abholdatum) ?? true
+            return passtZeit
+                && (statusFilter == nil || a.status == statusFilter)
+                && (suche.isEmpty || [a.nummer, a.kunde?.name ?? "", a.abholort, a.zielort, a.kundenReferenz,
+                                      a.blNummer, a.containerNummer, a.bookingNummer, a.zNummer, a.trucker?.name ?? ""]
+                    .joined(separator: " ")
+                    .localizedCaseInsensitiveContains(suche))
         }
     }
 
-    private var gruppierung: Gruppierung { Gruppierung(rawValue: gruppierungRaw) ?? .monat }
-
-    /// Alle Zeiträume (für die Auswahl), unabhängig vom Zeitraum-Filter
-    private var alleZeitraeume: [Zeitraum] { Zeitraeume.gruppieren(gefiltert, nach: gruppierung) }
-
-    private var angezeigteZeitraeume: [Zeitraum] {
-        let alle = alleZeitraeume
-        guard gruppierung != .keine, let f = zeitraumFilter else { return alle }
-        return alle.filter { $0.id == f }
+    private func passt(_ a: Auftrag, _ k: Kachelfilter?) -> Bool {
+        guard let k else { return true }
+        guard a.status.istOffen else { return false }
+        switch k {
+        case .bl: return a.naechsteKategorie == .bl
+        case .rechnung: return a.naechsteKategorie == .rechnung
+        case .trucker: return a.ablauf.contains { $0.id == "trucker" } && !a.istErledigt("trucker")
+        }
     }
+
+    private var gruppen: [Gruppe] {
+        let liste = imZeitraum.filter { passt($0, kachel) }
+        func anzahl(_ n: Int) -> String { n == 1 ? "1 Verladung" : "\(n) Verladungen" }
+        switch gruppierung {
+        case .kw:
+            // Woche: nach Ladetag
+            let nachTag = Dictionary(grouping: liste) { kal.startOfDay(for: $0.abholdatum) }
+            return nachTag.keys.sorted().map { tag in
+                let l = (nachTag[tag] ?? []).sorted { $0.nummer < $1.nummer }
+                return Gruppe(id: tag.description,
+                              titel: tag.formatted(.dateTime.weekday(.wide).day(.twoDigits).month(.twoDigits).locale(deLocale)),
+                              untertitel: anzahl(l.count), auftraege: l)
+            }
+        case .monat:
+            // Monat: nach Kalenderwoche
+            return Zeitraeume.gruppieren(liste, nach: .kw).reversed().map { z in
+                Gruppe(id: z.id, titel: z.titel, untertitel: anzahl(z.auftraege.count),
+                       auftraege: z.auftraege.sorted { ($0.abholdatum, $0.nummer) < ($1.abholdatum, $1.nummer) })
+            }
+        case .keine:
+            return Zeitraeume.gruppieren(liste, nach: .monat).map { z in
+                Gruppe(id: z.id, titel: z.titel, untertitel: "\(z.auftraege.count) Aufträge", auftraege: z.auftraege)
+            }
+        }
+    }
+
+    private var periodenTitel: String {
+        switch gruppierung {
+        case .kw: Zeitraeume.zeitraum(fuer: stichtag, nach: .kw).titel
+        case .monat: Zeitraeume.zeitraum(fuer: stichtag, nach: .monat).titel
+        case .keine: "Alle Aufträge"
+        }
+    }
+
+    private var istAktuell: Bool {
+        switch gruppierung {
+        case .kw: kal.isDate(stichtag, equalTo: Date(), toGranularity: .weekOfYear)
+        case .monat: kal.isDate(stichtag, equalTo: Date(), toGranularity: .month)
+        case .keine: true
+        }
+    }
+
+    private func blaettern(_ schritt: Int) {
+        let einheit: Calendar.Component = gruppierung == .kw ? .weekOfYear : .month
+        stichtag = kal.date(byAdding: einheit, value: schritt, to: stichtag) ?? stichtag
+    }
+
+    // MARK: Ansicht
 
     var body: some View {
         ScrollViewReader { proxy in
-        List(selection: $auswahl) {
-            ForEach(angezeigteZeitraeume) { z in
+        VStack(spacing: 0) {
+            kopfzeile
+            kennzahlen
+            List(selection: $auswahl) {
                 Section {
-                    ForEach(z.auftraege) { a in
-                        AuftragZeile(auftrag: a)
-                            .tag(a.persistentModelID)
-                            .contextMenu {
-                                StatusMenue(auftrag: a)
-                                Divider()
-                                Button("Löschen …", role: .destructive) { loeschKandidat = a }
-                            }
-                    }
                 } header: {
-                    if gruppierung != .keine {
-                        HStack {
-                            Text(z.titel)
-                            Spacer()
-                            Text("\(z.auftraege.count) Aufträge").foregroundStyle(.secondary)
+                    TabellenKopf()
+                }
+                ForEach(gruppen) { g in
+                    Section {
+                        ForEach(g.auftraege) { a in
+                            AuftragTabellenZeile(auftrag: a)
+                                .tag(a.persistentModelID)
+                                .contextMenu {
+                                    StatusMenue(auftrag: a)
+                                    Divider()
+                                    Button("Löschen …", role: .destructive) { loeschKandidat = a }
+                                }
+                        }
+                    } header: {
+                        HStack(spacing: 10) {
+                            Text(g.titel).font(.callout.weight(.semibold)).foregroundStyle(.primary)
+                            Text(g.untertitel).font(.callout).foregroundStyle(.secondary)
                         }
                     }
                 }
-            }
-        }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            // Sortierung nach Monat / KW – immer sichtbar über der Liste
-            VStack(spacing: 6) {
-                Picker("Sortierung", selection: $gruppierungRaw) {
-                    Text("Alle").tag(Gruppierung.keine.rawValue)
-                    Text("Monat").tag(Gruppierung.monat.rawValue)
-                    Text("KW").tag(Gruppierung.kw.rawValue)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .help("Aufträge nach Monat oder Kalenderwoche (Abholdatum) sortieren")
-                if gruppierung != .keine {
-                    Picker("Zeitraum", selection: $zeitraumFilter) {
-                        Text(gruppierung == .kw ? "Alle Wochen" : "Alle Monate").tag(nil as String?)
-                        Divider()
-                        ForEach(alleZeitraeume) { z in
-                            let jetzt = z.id == Zeitraeume.aktuell(nach: gruppierung)
-                            Text("\(z.titel) (\(z.auftraege.count))\(jetzt ? " – aktuell" : "")").tag(z.id as String?)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
-                    .help("Nur einen Monat bzw. eine Kalenderwoche anzeigen")
+                if gruppen.isEmpty {
+                    Text(suche.isEmpty ? "Keine Aufträge in diesem Zeitraum." : "Keine Treffer.")
+                        .foregroundStyle(.secondary)
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(.bar)
         }
-        .onChange(of: gruppierungRaw) { zeitraumFilter = nil }
+        .onChange(of: gruppierungRaw) { stichtag = Date(); kachel = nil }
         .onChange(of: scrollZiel) {
             // neu angelegten Auftrag sichtbar machen
             if let id = scrollZiel {
@@ -102,7 +151,7 @@ struct AuftragListe: View {
                 scrollZiel = nil
             }
         }
-        .searchable(text: $suche, prompt: "Nummer, Kunde, Ort, Container, Z-Nr., BC …")
+        .searchable(text: $suche, prompt: "Nummer, Kunde, Ort, Container, BC, Trucker …")
         .navigationTitle("Aufträge")
         .toolbar {
             ToolbarItem {
@@ -116,21 +165,10 @@ struct AuftragListe: View {
                 .pickerStyle(.menu)
             }
             ToolbarItem {
-                Picker("Als Nächstes", selection: $schrittFilter) {
-                    Text("Alle Schritte").tag(nil as String?)
-                    Divider()
-                    ForEach(Ablauf.alleSchritte) { s in
-                        Text("Wartet auf: \(s.titel)").tag(s.id as String?)
-                    }
-                }
-                .pickerStyle(.menu)
-                .help("Offene Aufträge nach dem nächsten offenen Schritt filtern, z. B. „BL an Kunden geschickt“")
-            }
-            ToolbarItem {
                 Button(action: importieren) {
                     Label("Bestehende Aufträge importieren", systemImage: "square.and.arrow.down.on.square")
                 }
-                .help("Bestehende Auftragsordner aus dem iCloud-Ordner einlesen")
+                .help("Bestehende Auftragsordner einlesen")
             }
             ToolbarItem {
                 Button(action: neuerAuftrag) {
@@ -150,7 +188,7 @@ struct AuftragListe: View {
                 try? context.save()
             }
         } message: { _ in
-            Text("Packstücke und Kalkulation werden mitgelöscht. Rechnungen und der Ordner im iCloud-Laufwerk bleiben erhalten.")
+            Text("Packstücke und Kalkulation werden mitgelöscht. Rechnungen und der Auftragsordner bleiben erhalten.")
         }
         .alert("Hinweis", isPresented: Binding(get: { meldung != nil }, set: { if !$0 { meldung = nil } })) {
             Button("OK") { meldung = nil }
@@ -158,6 +196,53 @@ struct AuftragListe: View {
             Text(meldung ?? "")
         }
         }
+    }
+
+    private var kopfzeile: some View {
+        HStack(spacing: 10) {
+            Picker("Ansicht", selection: $gruppierungRaw) {
+                Text("Alle").tag(Gruppierung.keine.rawValue)
+                Text("Monat").tag(Gruppierung.monat.rawValue)
+                Text("KW").tag(Gruppierung.kw.rawValue)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            if gruppierung != .keine {
+                Button { blaettern(-1) } label: { Image(systemName: "chevron.left") }
+                    .help("Zurück")
+                Text(periodenTitel)
+                    .font(.headline)
+                    .lineLimit(1)
+                Button { blaettern(1) } label: { Image(systemName: "chevron.right") }
+                    .help("Weiter")
+                if !istAktuell {
+                    Button("Heute") { stichtag = Date() }
+                }
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
+    }
+
+    private var kennzahlen: some View {
+        let basis = imZeitraum
+        let heute = basis.filter { Calendar.current.isDateInToday($0.abholdatum) }.count
+        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 12)], spacing: 12) {
+            KennzahlKachel(titel: "Verladungen", wert: basis.count,
+                           hinweis: gruppierung == .kw && heute > 0 ? "\(heute) heute" : "",
+                           farbe: .blue, aktiv: kachel == nil) { kachel = nil }
+            KennzahlKachel(titel: "BL noch offen", wert: basis.filter { passt($0, .bl) }.count,
+                           hinweis: "", farbe: .orange, aktiv: kachel == .bl) { kachel = kachel == .bl ? nil : .bl }
+            KennzahlKachel(titel: "Trucker nicht gebucht", wert: basis.filter { passt($0, .trucker) }.count,
+                           hinweis: "", farbe: .purple, aktiv: kachel == .trucker) { kachel = kachel == .trucker ? nil : .trucker }
+            KennzahlKachel(titel: "Rechnung offen", wert: basis.filter { passt($0, .rechnung) }.count,
+                           hinweis: "", farbe: .green, aktiv: kachel == .rechnung) { kachel = kachel == .rechnung ? nil : .rechnung }
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 10)
     }
 
     private func importieren() {
@@ -195,7 +280,9 @@ struct AuftragListe: View {
     }
 
     private func neuerAuftrag() {
-        zeitraumFilter = nil
+        stichtag = Date()
+        kachel = nil
+        suche = ""
         let nr = Nummernkreis.naechsteAuftragsnummer(vorhandene: auftraege.map(\.nummer))
         let a = Auftrag(nummer: nr)
         a.transportart = .seeFCL   // CIF: Standard ist Seefracht
@@ -204,6 +291,144 @@ struct AuftragListe: View {
         try? context.save()
         auswahl = a.persistentModelID
         scrollZiel = a.persistentModelID
+    }
+}
+
+// MARK: - Tabelle (Spalten wie im Entwurf, wird bei wenig Platz automatisch schmaler)
+
+private enum Spalte {
+    static let nr: CGFloat = 96
+    static let kunde: CGFloat = 160
+    static let route: CGFloat = 150
+    static let container: CGFloat = 116
+    static let bc: CGFloat = 116
+    static let fortschritt: CGFloat = 120
+    static let naechster: CGFloat = 180
+    static let wer: CGFloat = 76
+}
+
+struct TabellenKopf: View {
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                t("Auftrag", Spalte.nr); t("Kunde", Spalte.kunde)
+                t("Route", Spalte.route).frame(maxWidth: .infinity, alignment: .leading)
+                t("Container", Spalte.container); t("BC", Spalte.bc)
+                t("Fortschritt", Spalte.fortschritt); t("Als Nächstes", Spalte.naechster); t("Wer", Spalte.wer)
+            }
+            HStack(spacing: 12) {
+                t("Auftrag", Spalte.nr); t("Kunde", Spalte.kunde)
+                t("Route", Spalte.route).frame(maxWidth: .infinity, alignment: .leading)
+                t("Fortschritt", Spalte.fortschritt); t("Als Nächstes", Spalte.naechster)
+            }
+            EmptyView()
+        }
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(.secondary)
+    }
+
+    private func t(_ text: String, _ breite: CGFloat) -> some View {
+        Text(text).frame(width: breite, alignment: .leading)
+    }
+}
+
+struct AuftragTabellenZeile: View {
+    let auftrag: Auftrag
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                nummer; kunde; route
+                mono(auftrag.containerNummer, Spalte.container)
+                mono(auftrag.bookingNummer, Spalte.bc)
+                fortschritt; naechster
+                Text(auftrag.letzterSchritt?.eintrag.erledigtVon ?? "")
+                    .lineLimit(1)
+                    .foregroundStyle(.secondary)
+                    .frame(width: Spalte.wer, alignment: .leading)
+            }
+            HStack(spacing: 12) {
+                nummer; kunde; route; fortschritt; naechster
+            }
+            AuftragZeile(auftrag: auftrag)
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var nummer: some View {
+        Text(auftrag.nummer).fontWeight(.semibold).monospacedDigit()
+            .frame(width: Spalte.nr, alignment: .leading)
+    }
+    private var kunde: some View {
+        Text(auftrag.kunde?.name ?? "–").lineLimit(1)
+            .frame(width: Spalte.kunde, alignment: .leading)
+    }
+    private var route: some View {
+        Text(auftrag.route).lineLimit(1).foregroundStyle(.secondary)
+            .frame(minWidth: Spalte.route, idealWidth: Spalte.route, maxWidth: .infinity, alignment: .leading)
+    }
+    private func mono(_ text: String, _ breite: CGFloat) -> some View {
+        Text(text.isEmpty ? "–" : text)
+            .font(.callout.monospaced())
+            .lineLimit(1)
+            .foregroundStyle(text.isEmpty ? HierarchicalShapeStyle.tertiary : HierarchicalShapeStyle.secondary)
+            .frame(width: breite, alignment: .leading)
+    }
+    private var fortschritt: some View {
+        let erledigt = auftrag.erledigteSchritte, gesamt = auftrag.ablauf.count
+        return HStack(spacing: 6) {
+            ProgressView(value: Double(erledigt), total: Double(max(gesamt, 1)))
+                .tint(erledigt >= gesamt - 2 ? Color.green : Color.blue)
+            Text("\(erledigt)/\(gesamt)").font(.caption).monospacedDigit().foregroundStyle(.secondary)
+        }
+        .frame(width: Spalte.fortschritt)
+    }
+    private var naechster: some View {
+        let k = auftrag.naechsteKategorie
+        return HStack {
+            Text(auftrag.naechsterSchritt?.titel ?? "Alles erledigt")
+                .font(.caption.weight(.semibold))
+                .lineLimit(1)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(k.farbe.opacity(0.15), in: Capsule())
+                .foregroundStyle(k.farbe)
+            Spacer(minLength: 0)
+        }
+        .frame(width: Spalte.naechster, alignment: .leading)
+    }
+}
+
+struct KennzahlKachel: View {
+    let titel: String
+    let wert: Int
+    let hinweis: String
+    let farbe: Color
+    let aktiv: Bool
+    let aktion: () -> Void
+
+    var body: some View {
+        Button(action: aktion) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(titel).font(.caption).foregroundStyle(.secondary)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("\(wert)").font(.title.bold()).monospacedDigit()
+                    if !hinweis.isEmpty {
+                        Text(hinweis).font(.caption.weight(.semibold)).foregroundStyle(farbe)
+                    }
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+            .overlay {
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(aktiv ? farbe : Color.secondary.opacity(0.2), lineWidth: aktiv ? 2 : 1)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .help("Klicken: Liste darauf filtern")
     }
 }
 
