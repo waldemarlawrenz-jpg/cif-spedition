@@ -30,8 +30,16 @@ struct CIFSpeditionApp: App {
                     NSApp.setActivationPolicy(.regular)
                     NSApp.activate(ignoringOtherApps: true)
                 }
+                .task { await UpdateDialog.beimStart() }
         }
         .modelContainer(container)
+        .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Nach Updates suchen …") {
+                    Task { await UpdateDialog.pruefen(stumm: false) }
+                }
+            }
+        }
 
         Settings {
             EinstellungenView()
