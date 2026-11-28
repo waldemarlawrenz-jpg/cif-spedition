@@ -54,6 +54,12 @@ struct MaskeKopf: View {
                         .font(.title3)
                         .foregroundStyle(auftrag.kunde == nil ? Color.orange : Color.primary)
                         .lineLimit(1)
+                    if !auftrag.reedereiKurz.isEmpty {
+                        Text(auftrag.reedereiKurz)
+                            .font(.title3)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                     Spacer(minLength: 8)
                     Menu {
                         Button("Auftragsbestätigung an Kunden …", action: mailKunde)
@@ -104,7 +110,7 @@ struct MaskeKopf: View {
     }
 
     private var eckdaten: some View {
-        Text("\(auftrag.route) · Verladung \(auftrag.abholdatum.deutsch) · KW \(kw)")
+        Text("\(auftrag.kurzzeile.isEmpty ? auftrag.route : auftrag.kurzzeile) · Verladung \(auftrag.abholdatum.deutsch) · KW \(kw)")
             .foregroundStyle(.secondary)
             .lineLimit(1)
     }
@@ -283,6 +289,12 @@ struct AblaufSection: View {
                 .fixedSize()
                 Spacer()
                 Button {
+                    auftrag.ueberspringen(v.id, von: ich)
+                } label: {
+                    Label("Überspringen", systemImage: "forward")
+                }
+                .help("Schritt wird bei diesem Auftrag nicht gebraucht")
+                Button {
                     auftrag.setzeSchritt(v.id, erledigt: true, von: ich)
                 } label: {
                     Label("Erledigt", systemImage: "checkmark")
@@ -312,20 +324,22 @@ struct SchrittKompakt: View {
     var body: some View {
         let eintrag = auftrag.schritt(vorlage.id)
         let erledigt = eintrag?.erledigtAm != nil
-        let info = auftrag.zusammenfassung(vorlage.id)
+        let uebersprungen = eintrag?.uebersprungen == true
+        let info = uebersprungen ? "übersprungen" : auftrag.zusammenfassung(vorlage.id)
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 Button {
                     auftrag.setzeSchritt(vorlage.id, erledigt: !erledigt)
                 } label: {
-                    Image(systemName: erledigt ? "checkmark.circle.fill" : "circle")
+                    Image(systemName: uebersprungen ? "forward.circle" : (erledigt ? "checkmark.circle.fill" : "circle"))
                         .font(.title3)
-                        .foregroundStyle(erledigt ? Color.green : Color.secondary)
+                        .foregroundStyle(uebersprungen ? Color.secondary : (erledigt ? Color.green : Color.secondary))
                 }
                 .buttonStyle(.borderless)
                 .help(erledigt ? "Als offen markieren" : "Als erledigt markieren")
                 Text(vorlage.titel)
-                    .foregroundStyle(erledigt ? Color.primary : Color.secondary)
+                    .strikethrough(uebersprungen)
+                    .foregroundStyle(erledigt && !uebersprungen ? Color.primary : Color.secondary)
                     .lineLimit(1)
                 if !info.isEmpty {
                     Text(info)
