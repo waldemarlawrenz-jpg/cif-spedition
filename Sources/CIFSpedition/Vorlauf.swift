@@ -96,7 +96,9 @@ extension Auftrag {
         let ausgang = [hafenName.isEmpty ? "" : Auftrag.hafenKurz(hafenName), terminal]
             .filter { !$0.isEmpty }
             .joined(separator: " ")
-        return [ladeort, ziel, container, ausgang].filter { !$0.isEmpty }.joined(separator: " / ")
+        let tag = abholdatum.formatted(.dateTime.day(.twoDigits).month(.twoDigits).locale(deLocale))
+        let rest = [ladeort, ziel, container, ausgang].filter { !$0.isEmpty }.joined(separator: " / ")
+        return rest.isEmpty ? tag : "\(tag) · \(rest)"
     }
 
     var schiffText: String {
@@ -203,7 +205,7 @@ struct BuchungFelder: View {
                     AdressWahl(rolle: .frachtfuehrer, auswahl: $auftrag.frachtfuehrer, weitereRollen: [.agent, .sonstige])
                 }
                 feldBox("Booking-Nummer (BC)") {
-                    eingabe("z. B. 6401234567", $auftrag.bookingNummer)
+                    eingabe("", $auftrag.bookingNummer)
                         .onSubmit { auftrag.automatischeSchritte() }
                 }
                 feldBox("Container") { ContainertypWahl(auftrag: auftrag) }
@@ -215,8 +217,8 @@ struct BuchungFelder: View {
                 feldBox("ETA") { OptionalDatum(datum: $auftrag.eta) }
             }
             gruppe("Häfen & Closing", "clock") {
-                feldBox("Abgangshafen") { eingabe("z. B. Hamburg", $auftrag.abgangshafen) }
-                feldBox("Bestimmungshafen") { eingabe("z. B. Shanghai", $auftrag.zielort) }
+                feldBox("Abgangshafen") { eingabe("", $auftrag.abgangshafen) }
+                feldBox("Bestimmungshafen") { eingabe("", $auftrag.zielort) }
                 feldBox("CY-Closing (Terminal)") { OptionalDatum(datum: $auftrag.closing, mitUhrzeit: true) }
                 feldBox("Doc-Closing (SI / VGM)") { OptionalDatum(datum: $auftrag.docClosing, mitUhrzeit: true) }
             }
