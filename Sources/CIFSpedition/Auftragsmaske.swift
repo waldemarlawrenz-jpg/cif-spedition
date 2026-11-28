@@ -12,6 +12,7 @@ struct MaskeKopf: View {
     @Bindable var auftrag: Auftrag
     var mailKunde: () -> Void
     var mailTrucker: () -> Void
+    var waehlen: (AuftragStatus) -> Void = { _ in }
 
     private var kw: Int { Zeitraeume.kalender.component(.weekOfYear, from: auftrag.abholdatum) }
 
@@ -77,7 +78,7 @@ struct MaskeKopf: View {
                     }
                 }
 
-                MeilensteinLeiste(auftrag: auftrag)
+                MeilensteinLeiste(auftrag: auftrag, waehlen: waehlen)
             }
             .padding(.vertical, 4)
         }
@@ -115,6 +116,7 @@ struct MaskeKopf: View {
 
 struct MeilensteinLeiste: View {
     let auftrag: Auftrag
+    var waehlen: (AuftragStatus) -> Void = { _ in }
 
     private var stufen: [AuftragStatus] {
         let imAblauf = Set(auftrag.ablauf.compactMap(\.status))
@@ -176,7 +178,9 @@ struct MeilensteinLeiste: View {
                 .foregroundStyle(fertig ? Color.primary : farbe)
         }
         .frame(maxWidth: .infinity)
-        .help(name(status))
+        .contentShape(Rectangle())
+        .onTapGesture { waehlen(status) }
+        .help("\(name(status)) – klicken, um zum Schritt zu springen")
     }
 }
 
@@ -187,6 +191,8 @@ struct AblaufSection: View {
     var rechnung: () -> Void
     var mailKunde: () -> Void
     var mailTrucker: () -> Void
+    var sprungZiel: String? = nil
+    var sprungZaehler: Int = 0
 
     @AppStorage(Team.aktuellSchluessel) private var ich = ""
     @AppStorage(Einstellung.mitarbeiter.rawValue) private var teamText = Einstellung.mitarbeiter.standard
@@ -198,15 +204,19 @@ struct AblaufSection: View {
         let naechster = auftrag.naechsterSchritt
         Section {
             ForEach(auftrag.ablauf) { v in
-                if v.id == naechster?.id {
-                    naechsteKarte(v)
-                } else {
-                    SchrittKompakt(auftrag: auftrag, vorlage: v, team: team,
-                                   offen: Binding(
-                                       get: { aufgeklappt.contains(v.id) },
-                                       set: { aufklappen(v.id, $0) }),
-                                   rechnung: rechnung, mailKunde: mailKunde, mailTrucker: mailTrucker)
+                Group {
+                    if v.id == naechster?.id {
+                        naechsteKarte(v)
+                    } else {
+                        SchrittKompakt(auftrag: auftrag, vorlage: v, team: team,
+                                       offen: Binding(
+                                           get: { aufgeklappt.contains(v.id) },
+                                           set: { aufklappen(v.id, $0) }),
+                                       rechnung: rechnung, mailKunde: mailKunde, mailTrucker: mailTrucker)
+                    }
                 }
+                .id("schritt-\(v.id)")
+                .background(sprungZiel == v.id ? Color.accentColor.opacity(0.08) : Color.clear)
             }
             if naechster == nil {
                 Label("Alle Schritte erledigt", systemImage: "checkmark.seal.fill")
@@ -219,6 +229,9 @@ struct AblaufSection: View {
                 Text("\(auftrag.erledigteSchritte) von \(auftrag.ablauf.count) erledigt")
                     .foregroundStyle(.secondary)
             }
+        }
+        .onChange(of: sprungZaehler) {
+            if let ziel = sprungZiel { aufklappen(ziel, true) }
         }
     }
 
