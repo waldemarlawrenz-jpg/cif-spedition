@@ -87,11 +87,11 @@ extension Auftrag {
     }
 
     var kurzzeile: String {
-        let ladeort = ladestelle.map { $0.ort.isEmpty ? $0.name : $0.ort } ?? ""
+        let ladeort = ladestelle.map { $0.ort.isEmpty ? $0.name : $0.ort } ?? abholort
         let ziel = zielort.isEmpty ? "" : Auftrag.hafenKurz(zielort)
         var container = containertyp.isEmpty ? "" : (Auftrag.klammerKuerzel(containertyp) ?? containertyp)
         if !container.isEmpty && containerAnzahl > 1 { container = "\(containerAnzahl)×\(container)" }
-        let hafenName = abholort.isEmpty ? (abgabeTerminal?.ort ?? "") : abholort
+        let hafenName = abgangshafen.isEmpty ? (abgabeTerminal?.ort ?? "") : abgangshafen
         let terminal = abgabeTerminal.map { Auftrag.klammerKuerzel($0.name) ?? ($0.name.split(separator: " ").first.map(String.init) ?? "") } ?? ""
         let ausgang = [hafenName.isEmpty ? "" : Auftrag.hafenKurz(hafenName), terminal]
             .filter { !$0.isEmpty }
@@ -214,7 +214,7 @@ struct BuchungFelder: View {
                 feldBox("ETA") { OptionalDatum(datum: $auftrag.eta) }
             }
             gruppe("Häfen & Closing", "clock") {
-                feldBox("Abgangshafen") { eingabe("z. B. Hamburg", $auftrag.abholort) }
+                feldBox("Abgangshafen") { eingabe("z. B. Hamburg", $auftrag.abgangshafen) }
                 feldBox("Bestimmungshafen") { eingabe("z. B. Shanghai", $auftrag.zielort) }
                 feldBox("Closing (Terminal)") { OptionalDatum(datum: $auftrag.closing, mitUhrzeit: true) }
             }
@@ -371,13 +371,14 @@ enum AuftragsMail {
         return inhalt.isEmpty ? "" : "\(titel.uppercased())\n\(inhalt)"
     }
 
-    private static func adresse(_ p: Partner?, einzeilig: Bool = false) -> String {
+    /// Adresse in einer Zeile: Name, Straße, PLZ Ort, Land, Ansprechpartner, Telefon
+    private static func adresse(_ p: Partner?, einzeilig: Bool = true) -> String {
         guard let p else { return "" }
         let teile = [p.name, p.strasse, p.plzOrt, p.land == "Deutschland" ? "" : p.land,
                      p.ansprechpartner.isEmpty ? "" : "Ansprechpartner: \(p.ansprechpartner)",
                      p.telefon.isEmpty ? "" : "Tel. \(p.telefon)"]
             .filter { !$0.isEmpty }
-        return teile.joined(separator: einzeilig ? ", " : "\n    ")
+        return teile.joined(separator: ", ")
     }
 
     private static func datum(_ d: Date, uhrzeit: Bool = false) -> String {
@@ -412,7 +413,7 @@ enum AuftragsMail {
             (a.transportart == .luft ? "Airline" : "Reederei", a.frachtfuehrer?.name ?? ""),
             ("Booking-Nr.", a.bookingNummer),
             ("Schiff / Reise", a.schiffText),
-            ("Abgangshafen", a.abholort),
+            ("Abgangshafen", a.abgangshafen.isEmpty ? (a.abgabeTerminal?.ort ?? "") : a.abgangshafen),
             ("Bestimmungshafen", a.zielort),
             ("ETD", datum(a.etd)),
             ("ETA", datum(a.eta)),
@@ -434,7 +435,7 @@ enum AuftragsMail {
             ]),
             block("Verladung", [
                 ("Ladetermin", "\(a.abholdatum.deutsch) \(a.abholdatum.uhrzeit)"),
-                ("Ladestelle", adresse(a.ladestelle, einzeilig: true)),
+                ("Ladestelle", a.ladestelle == nil ? a.abholort : adresse(a.ladestelle)),
                 ("Lade-Referenz", a.ladeReferenz)
             ]),
             block("Schiff", schiffsdaten(a)),
@@ -474,7 +475,8 @@ enum AuftragsMail {
             ("Booking-Nr.", a.bookingNummer)
         ])
         let laden = block(l == .rueck ? "1. Beladenen Container abholen" : "2. Laden", [
-            ("Ladestelle", a.ladestelle == nil ? a.absender : adresse(a.ladestelle)),
+            ("Ladestelle", a.ladestelle != nil ? adresse(a.ladestelle)
+                : (a.abholort.isEmpty ? a.absender : a.abholort)),
             ("Lade-Referenz", a.ladeReferenz),
             (l == .rueck ? "Abholung ab" : "Ladetermin", "\(a.abholdatum.deutsch) \(a.abholdatum.uhrzeit)"),
             ("Container-Nr.", l == .rueck ? a.containerNummer : "")
