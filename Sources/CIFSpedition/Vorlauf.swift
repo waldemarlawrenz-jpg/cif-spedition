@@ -508,6 +508,38 @@ enum AuftragsMail {
         }
     }
 
+    static let containerArt = "Container-Nr."
+
+    /// Kurze Mail an den Kunden: Containernummer zum Auftrag
+    static func containerAnKunde(_ a: Auftrag) {
+        let firma = Firma.aktuell
+        let ref = a.kundenReferenz.isEmpty ? "" : " / Ihre Ref. \(a.kundenReferenz)"
+        let teile = [
+            block("Container", [
+                ("Container-Nr.", a.containerNummer),
+                ("Containertyp", a.containerText),
+                ("Unsere Auftragsnummer", a.nummer),
+                ("Ihre Referenz", a.kundenReferenz),
+                ("Ladetermin", "\(a.abholdatum.deutsch) \(a.abholdatum.uhrzeit)"),
+                ("Ladestelle", a.ladestelle == nil ? a.abholort : adresse(a.ladestelle))
+            ]),
+            block("Schiff", schiffsdaten(a))
+        ].filter { !$0.isEmpty }.joined(separator: "\n\n")
+
+        let text = """
+        Sehr geehrte Damen und Herren,
+
+        zu Ihrem Auftrag teilen wir Ihnen die Containernummer mit:
+
+        \(teile)
+
+        \(gruss(firma))
+        """
+        oeffnen(an: a.kunde?.email ?? "",
+                betreff: "Containernummer \(a.containerNummer) – Auftrag \(a.nummer)\(ref)", text: text)
+        a.mailMerken(containerArt, an: a.kunde?.name ?? "")
+    }
+
     /// Transportauftrag an den Trucker – ohne Angabe: Rundlauf bzw. Hinlauf bei Halblauf
     static func trucker(_ a: Auftrag, lauf: Lauf? = nil) {
         let firma = Firma.aktuell
