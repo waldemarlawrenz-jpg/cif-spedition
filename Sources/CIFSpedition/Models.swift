@@ -137,6 +137,8 @@ final class Auftrag {
     var ordnerPfad: String = ""
     /// false = Ordner stammt aus dem Import und wird von der App nie umbenannt oder verändert
     var ordnerVerwaltet: Bool = true
+    /// Bearbeitungsstand: erledigte Arbeitsschritte mit Mitarbeiter und Zeitpunkt (siehe Bearbeitung.swift)
+    var schritte: [Arbeitsschritt] = []
 
     @Relationship(deleteRule: .cascade, inverse: \Packstueck.auftrag)
     var packstuecke: [Packstueck]? = []
