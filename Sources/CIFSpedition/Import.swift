@@ -471,6 +471,66 @@ enum AuftragsImport {
         return zeilen.joined(separator: "\n")
     }
 
+    // MARK: - Ladestellen, Depots und Terminals aus einer Liste
+
+    /// Ladestellen, Leerdepots und Terminals aus einer CSV-Liste anlegen (Spalten: Art; Name; Straße; PLZ; Ort; Hinweis).
+    /// Vorhandene Einträge mit gleichem Namen bleiben unverändert, nur leere Felder werden gefüllt. Es wird nichts gelöscht.
+    @MainActor
+    static func ladestellenImportieren(aus url: URL, in context: ModelContext) -> String {
+        guard let daten = try? Data(contentsOf: url) else { return "Die Datei konnte nicht gelesen werden." }
+        let text = String(data: daten, encoding: .utf8) ?? String(data: daten, encoding: .isoLatin1) ?? ""
+        var zeilen = Kundenliste.csvZeilen(text)
+        guard !zeilen.isEmpty else { return "In der Datei wurden keine Einträge gefunden." }
+        let kopf = zeilen.removeFirst().map { schluessel($0) }
+        func spalte(_ namen: String...) -> Int? {
+            namen.lazy.compactMap { n in kopf.firstIndex(of: schluessel(n)) }.first
+        }
+        let iArt = spalte("Art", "Rolle")
+        let iName = spalte("Name") ?? 1
+        let iStr = spalte("Strasse", "Straße")
+        let iPlz = spalte("PLZ")
+        let iOrt = spalte("Ort")
+        let iHinweis = spalte("Hinweis", "Notizen")
+
+        func rolle(fuer art: String) -> PartnerRolle {
+            let a = schluessel(art)
+            if a.hasPrefix("abgabe") || a.contains("terminal") { return .terminal }
+            if a.hasPrefix("abholung") || a.contains("depot") { return .leerdepot }
+            return .ladestelle
+        }
+
+        let alle = (try? context.fetch(FetchDescriptor<Partner>())) ?? []
+        var vorhanden: [String: Partner] = [:]
+        for p in alle where p.rolle != .kunde {
+            vorhanden[kernSchluessel(p.name) + p.rolleRaw] = p
+        }
+        var neu = 0
+        var ergaenzt = 0
+        for f in zeilen {
+            func w(_ i: Int?) -> String { guard let i, i < f.count else { return "" }; return f[i] }
+            let name = w(iName)
+            guard !name.isEmpty else { continue }
+            let r = rolle(fuer: w(iArt))
+            let key = kernSchluessel(name) + r.rawValue
+            if let p = vorhanden[key] {
+                var geaendert = false
+                if p.strasse.isEmpty, !w(iStr).isEmpty { p.strasse = w(iStr); geaendert = true }
+                if p.plz.isEmpty, !w(iPlz).isEmpty { p.plz = w(iPlz); geaendert = true }
+                if p.ort.isEmpty, !w(iOrt).isEmpty { p.ort = w(iOrt); geaendert = true }
+                if geaendert { ergaenzt += 1 }
+            } else {
+                let p = Partner(name: name, rolle: r)
+                p.strasse = w(iStr); p.plz = w(iPlz); p.ort = w(iOrt)
+                p.notizen = w(iHinweis)
+                context.insert(p)
+                vorhanden[key] = p
+                neu += 1
+            }
+        }
+        try? context.save()
+        return "\(neu) Einträge neu angelegt, \(ergaenzt) vorhandene ergänzt.\nLadestellen, Leerdepots und Terminals findest du unter „Kunden & Partner“."
+    }
+
     // MARK: - Ordner finden
 
     /// Alle Ordner, deren Name mit einer Auftragsnummer beginnt (mind. 8 Ziffern, beginnt mit "20").
