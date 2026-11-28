@@ -183,6 +183,8 @@ final class Auftrag {
     var etd: Date = Date.distantPast
     var eta: Date = Date.distantPast
     var closing: Date = Date.distantPast
+    /// Dokumenten-Closing (SI / VGM an die Reederei)
+    var docClosing: Date = Date.distantPast
 
     var absender: String = ""
     var empfaenger: String = ""
