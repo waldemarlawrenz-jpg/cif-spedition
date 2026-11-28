@@ -24,6 +24,8 @@ struct CIFSpeditionApp: App {
     var body: some Scene {
         WindowGroup("CIF Spedition") {
             ContentView()
+                // Datum und Zahlen immer deutsch (TT.MM.JJJJ), auch wenn der Mac auf Englisch steht
+                .environment(\.locale, deLocale)
                 .frame(minWidth: 1150, minHeight: 720)
                 .onAppear {
                     // nötig, wenn die App direkt aus dem Swift-Paket gestartet wird
