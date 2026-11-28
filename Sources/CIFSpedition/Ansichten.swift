@@ -6,87 +6,119 @@ import SwiftData
 struct AuftragKopf: View {
     let auftrag: Auftrag
 
-    private let hauptStatus: [AuftragStatus] = [.angelegt, .angeboten, .gebucht, .unterwegs, .zugestellt, .abgerechnet]
-
     private var kw: Int { Zeitraeume.kalender.component(.weekOfYear, from: auftrag.abholdatum) }
 
     var body: some View {
         Section {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .top, spacing: 28) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Auftrag · KW \(kw)").font(.caption).foregroundStyle(.secondary)
-                        Text(auftrag.nummer)
-                            .font(.system(size: 26, weight: .bold))
-                            .monospacedDigit()
-                            .textSelection(.enabled)
-                    }
-                    info("Kunde", auftrag.kunde?.name ?? "–")
-                    info("Route", auftrag.route)
-                    info("Verladung", auftrag.abholdatum.deutsch)
-                    info("Trucker", auftrag.trucker?.name ?? "noch offen")
-                    Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: 12) {
+                // Nummer + Status
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(auftrag.nummer)
+                        .font(.title2.bold())
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .fixedSize()
+                        .textSelection(.enabled)
+                    Text("KW \(kw)")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 8)
+                    StatusWahl(auftrag: auftrag)
                 }
 
-                // Status: ein Klick genügt
-                HStack(spacing: 6) {
-                    ForEach(hauptStatus) { s in
-                        let aktiv = auftrag.status == s
-                        Button {
-                            auftrag.status = s
-                        } label: {
-                            Text(s.rawValue)
-                                .font(.callout.weight(aktiv ? .semibold : .regular))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .background(aktiv ? s.farbe.opacity(0.2) : Color.secondary.opacity(0.08), in: Capsule())
-                                .foregroundStyle(aktiv ? s.farbe : Color.primary)
+                // Eckdaten: nebeneinander, wenn Platz ist – sonst zweispaltig
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: 24) {
+                        info("Kunde", auftrag.kunde?.name ?? "–")
+                        info("Route", auftrag.route)
+                        info("Verladung", auftrag.abholdatum.deutsch)
+                        info("Trucker", auftrag.trucker?.name ?? "offen")
+                    }
+                    Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 8) {
+                        GridRow {
+                            info("Kunde", auftrag.kunde?.name ?? "–")
+                            info("Verladung", auftrag.abholdatum.deutsch)
                         }
-                        .buttonStyle(.plain)
-                        .help("Status auf „\(s.rawValue)“ setzen")
-                    }
-                    Menu("Mehr") {
-                        Button("Storniert") { auftrag.status = .storniert }
-                        Button("Archiviert") { auftrag.status = .archiviert }
-                    }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize()
-                    if auftrag.status == .storniert || auftrag.status == .archiviert {
-                        StatusBadge(text: auftrag.status.rawValue, farbe: auftrag.status.farbe)
+                        GridRow {
+                            info("Route", auftrag.route)
+                            info("Trucker", auftrag.trucker?.name ?? "offen")
+                        }
                     }
                 }
 
-                // Fortschritt der Arbeitsschritte
-                HStack(spacing: 4) {
+                // Fortschritt
+                HStack(spacing: 3) {
                     ForEach(auftrag.ablauf) { v in
-                        RoundedRectangle(cornerRadius: 3)
+                        Capsule()
                             .fill(auftrag.istErledigt(v.id) ? Color.green
                                   : (v.id == auftrag.naechsterSchritt?.id ? v.kategorie.farbe : Color.secondary.opacity(0.2)))
-                            .frame(height: 7)
+                            .frame(height: 6)
                             .help(v.titel)
                     }
                 }
-                HStack(spacing: 6) {
-                    Text("\(auftrag.erledigteSchritte) von \(auftrag.ablauf.count) erledigt")
+                HStack(spacing: 8) {
                     if let n = auftrag.naechsterSchritt {
-                        Text("· Als Nächstes:")
-                        Text(n.titel).bold().foregroundStyle(n.kategorie.farbe)
+                        Circle().fill(n.kategorie.farbe).frame(width: 8, height: 8)
+                        Text(n.titel)
+                            .font(.callout.weight(.semibold))
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        Text("\(auftrag.erledigteSchritte)/\(auftrag.ablauf.count)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
                         Button("Erledigt") { auftrag.setzeSchritt(n.id, erledigt: true) }
                             .controlSize(.small)
+                    } else {
+                        Label("Alle Schritte erledigt", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
                     }
                 }
-                .font(.callout)
-                .foregroundStyle(.secondary)
             }
-            .padding(.vertical, 6)
+            .padding(.vertical, 4)
         }
     }
 
     private func info(_ titel: String, _ wert: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 1) {
             Text(titel).font(.caption).foregroundStyle(.secondary)
-            Text(wert).font(.title3.weight(.semibold)).lineLimit(1)
+            Text(wert).font(.body.weight(.medium)).lineLimit(1).truncationMode(.tail)
         }
+    }
+}
+
+/// Status als kompaktes Menü (farbiges Etikett) – ein Klick zum Ändern
+struct StatusWahl: View {
+    let auftrag: Auftrag
+
+    var body: some View {
+        Menu {
+            ForEach(AuftragStatus.allCases) { s in
+                Button {
+                    auftrag.status = s
+                } label: {
+                    if auftrag.status == s {
+                        Label(s.rawValue, systemImage: "checkmark")
+                    } else {
+                        Text(s.rawValue)
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(auftrag.status.rawValue)
+                Image(systemName: "chevron.down").font(.caption2)
+            }
+            .font(.callout.weight(.semibold))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(auftrag.status.farbe.opacity(0.18), in: Capsule())
+            .foregroundStyle(auftrag.status.farbe)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Status ändern")
     }
 }
 
@@ -149,56 +181,46 @@ struct WochenplanView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
                 Button { wochenOffset -= 1 } label: { Image(systemName: "chevron.left") }
                     .help("Vorherige Woche")
                 Text(Zeitraeume.zeitraum(fuer: wochenBeginn, nach: .kw).titel)
                     .font(.headline)
-                    .frame(minWidth: 230)
+                    .lineLimit(1)
                 Button { wochenOffset += 1 } label: { Image(systemName: "chevron.right") }
                     .help("Nächste Woche")
-                Button("Heute") { wochenOffset = 0 }
-                    .disabled(wochenOffset == 0)
-                Spacer()
-                Text("Wartet auf:").foregroundStyle(.secondary)
+                if wochenOffset != 0 {
+                    Button("Heute") { wochenOffset = 0 }
+                }
+                Spacer(minLength: 12)
                 Picker("Wartet auf", selection: $filter) {
                     Text("Alle").tag(nil as SchrittKategorie?)
                     ForEach(SchrittKategorie.filterbar) { k in
-                        Text(k.rawValue).tag(k as SchrittKategorie?)
+                        Text(k.kurz).tag(k as SchrittKategorie?)
                     }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .fixedSize()
+                .help("Nur Aufträge zeigen, die auf diesen Schritt warten")
             }
-            .padding(12)
-            .background(.bar)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
 
-            HStack(spacing: 16) {
-                ForEach(SchrittKategorie.allCases) { k in
-                    HStack(spacing: 5) {
-                        RoundedRectangle(cornerRadius: 2).fill(k.farbe).frame(width: 10, height: 10)
-                        Text(k == .fertig ? "Alles erledigt" : k.rawValue + " offen")
-                    }
-                }
-                Spacer()
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
+            Divider()
 
             ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 12) {
+                HStack(alignment: .top, spacing: 10) {
                     ForEach(tage, id: \.self) { tag in
                         TagesSpalte(tag: tag, auftraege: liste(am: tag), auswahl: $auswahl)
                     }
                 }
-                .padding([.horizontal, .bottom], 12)
-                .frame(maxHeight: .infinity, alignment: .top)
+                .padding(10)
             }
+            .frame(maxHeight: .infinity, alignment: .top)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .navigationTitle("Wochenplan")
     }
 }
@@ -217,12 +239,15 @@ private struct TagesSpalte: View {
                     .font(.headline)
                     .foregroundStyle(istHeute ? Color.accentColor : Color.primary)
                 Spacer()
-                Text(auftraege.count == 1 ? "1 Verladung" : "\(auftraege.count) Verladungen")
-                    .font(.caption)
+                Text("\(auftraege.count)")
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 1)
+                    .background(Color.secondary.opacity(0.15), in: Capsule())
                     .foregroundStyle(.secondary)
             }
             ScrollView {
-                LazyVStack(spacing: 8) {
+                LazyVStack(spacing: 6) {
                     ForEach(auftraege) { a in
                         Button {
                             auswahl = a.persistentModelID
@@ -242,8 +267,8 @@ private struct TagesSpalte: View {
                 }
             }
         }
-        .padding(10)
-        .frame(width: 230)
+        .padding(8)
+        .frame(width: 200)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Color.secondary.opacity(istHeute ? 0.14 : 0.07), in: RoundedRectangle(cornerRadius: 12))
     }
@@ -255,51 +280,51 @@ struct PlanKarte: View {
 
     var body: some View {
         let k = auftrag.naechsteKategorie
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(auftrag.nummer).font(.caption.bold()).monospacedDigit()
-                Spacer()
-                Text("\(auftrag.erledigteSchritte)/\(auftrag.ablauf.count)")
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(auftrag.kunde?.name ?? "Kein Kunde")
+                    .font(.callout.weight(.semibold))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Text(String(auftrag.nummer.suffix(3)))
                     .font(.caption2)
+                    .monospacedDigit()
                     .foregroundStyle(.secondary)
+                    .help(auftrag.nummer)
             }
-            Text(auftrag.kunde?.name ?? "Kein Kunde")
-                .font(.callout.weight(.semibold))
-                .lineLimit(1)
             Text(auftrag.route)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-            if !auftrag.containerNummer.isEmpty {
-                Text(auftrag.containerNummer)
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
-            }
-            if let t = auftrag.trucker {
-                Label(t.name, systemImage: "truck.box")
+            HStack(spacing: 5) {
+                Circle().fill(k.farbe).frame(width: 7, height: 7)
+                Text(auftrag.naechsterSchritt?.titel ?? "Alles erledigt")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
-            Text(auftrag.naechsterSchritt?.titel ?? "Alles erledigt")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(k.farbe)
-                .lineLimit(2)
         }
-        .padding(10)
-        .padding(.top, 3)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 9))
-        .overlay(alignment: .top) {
-            UnevenRoundedRectangle(topLeadingRadius: 9, topTrailingRadius: 9)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(alignment: .leading) {
+            UnevenRoundedRectangle(topLeadingRadius: 8, bottomLeadingRadius: 8)
                 .fill(k.farbe)
-                .frame(height: 4)
+                .frame(width: 3)
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 9)
-                .stroke(gewaehlt ? Color.accentColor : Color.secondary.opacity(0.25), lineWidth: gewaehlt ? 2 : 1)
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(gewaehlt ? Color.accentColor : Color.secondary.opacity(0.18), lineWidth: gewaehlt ? 2 : 1)
         }
-        .contentShape(RoundedRectangle(cornerRadius: 9))
+        .contentShape(RoundedRectangle(cornerRadius: 8))
+        .help(hilfe)
+    }
+
+    private var hilfe: String {
+        var teile = [auftrag.nummer]
+        if !auftrag.containerNummer.isEmpty { teile.append(auftrag.containerNummer) }
+        if let t = auftrag.trucker { teile.append("Trucker: " + t.name) }
+        return teile.joined(separator: " · ")
     }
 }
 
