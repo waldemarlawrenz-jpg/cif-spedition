@@ -1,8 +1,9 @@
 name: DMG bauen
 
+# Jeder Branch wird gebaut (Test-DMG als Artefakt). Nur "main" wird als Release
+# veröffentlicht – und nur das holen sich die Macs im Büro als Update.
 on:
   push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -21,6 +22,7 @@ jobs:
           path: CIF-Spedition.dmg
       # Für das Selbst-Update der App: jeden Build als neuestes Release veröffentlichen
       - name: Als Release veröffentlichen
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
