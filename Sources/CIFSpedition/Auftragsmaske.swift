@@ -623,6 +623,19 @@ struct SchnellNummern: View {
             if mitContainer {
                 feld("Container", $auftrag.containerNummer, rot: false)
                 ContainerPruefung(nummer: auftrag.containerNummer)
+                if !auftrag.containerNummer.isEmpty {
+                    let gesendet = auftrag.letzteMail(AuftragsMail.containerArt)
+                    Button {
+                        uebernehmen()
+                        AuftragsMail.containerAnKunde(auftrag)
+                    } label: {
+                        Image(systemName: gesendet == nil ? "envelope" : "envelope.fill")
+                            .foregroundStyle(gesendet == nil ? Color.accentColor : Color.green)
+                    }
+                    .buttonStyle(.borderless)
+                    .help(gesendet.map { "Container-Nummer am \($0.am.deutsch) an den Kunden geschickt – klicken zum erneuten Senden" }
+                          ?? "Container-Nummer per Mail an den Kunden schicken")
+                }
                 if doppelt {
                     Image(systemName: "exclamationmark.2")
                         .foregroundStyle(.orange)
