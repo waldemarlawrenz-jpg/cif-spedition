@@ -291,28 +291,63 @@ struct KundenWahl: View {
     @Query(sort: \Partner.name) private var partner: [Partner]
     @Binding var auswahl: Partner?
     @State private var nummerText = ""
+    @FocusState private var fokus: Bool
 
     private var kunden: [Partner] {
         partner.filter { $0.rolle == .kunde }.sorted { $0.kundennummer < $1.kundennummer }
     }
 
+    /// Eingabe ist Text (keine Nummer) → passende Kunden nach Name, Ort oder Nummer
+    private var treffer: [Partner] {
+        let t = nummerText.trimmingCharacters(in: .whitespaces)
+        guard fokus, !t.isEmpty, Int(t) == nil else { return [] }
+        func passt(_ k: Partner, _ suche: String) -> Bool {
+            k.name.localizedStandardContains(suche) || k.ort.localizedStandardContains(suche)
+        }
+        var gefunden = kunden.filter { k in t.split(separator: " ").allSatisfy { passt(k, String($0)) } }
+        // Tippfehler tolerieren: ab dem Wortanfang suchen („Westfelsich“ findet „Westfälische …“)
+        if gefunden.isEmpty, t.count >= 5 {
+            gefunden = kunden.filter { passt($0, String(t.prefix(4))) }
+        }
+        return Array(gefunden.prefix(8))
+    }
+
     var body: some View {
-        HStack(spacing: 6) {
-            TextField("Nr.", text: $nummerText)
-                .labelsHidden()
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 64)
-                .monospacedDigit()
-                .onSubmit(uebernehmen)
-                .onChange(of: nummerText) { uebernehmen() }
-                .help("Kundennummer eintippen – der Kunde wird direkt übernommen")
-            Picker("Kunde", selection: $auswahl) {
-                Text("– bitte wählen –").tag(nil as Partner?)
-                ForEach(kunden) { k in
-                    Text(k.kundennummer > 0 ? "\(k.kundennummer) · \(k.name)" : k.name).tag(k as Partner?)
+        VStack(alignment: .trailing, spacing: 4) {
+            HStack(spacing: 6) {
+                TextField("Nr. oder Name", text: $nummerText)
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 130)
+                    .focused($fokus)
+                    .onSubmit {
+                        if let k = treffer.first { waehlen(k) } else { uebernehmen() }
+                    }
+                    .onChange(of: nummerText) { uebernehmen() }
+                    .help("Kundennummer oder Teil des Namens eintippen")
+                Picker("Kunde", selection: $auswahl) {
+                    Text("– bitte wählen –").tag(nil as Partner?)
+                    ForEach(kunden) { k in
+                        Text(k.kundennummer > 0 ? "\(k.kundennummer) · \(k.name)" : k.name).tag(k as Partner?)
+                    }
                 }
+                .labelsHidden()
             }
-            .labelsHidden()
+            ForEach(treffer) { k in
+                Button { waehlen(k) } label: {
+                    HStack(spacing: 6) {
+                        if k.kundennummer > 0 {
+                            Text("\(k.kundennummer)").monospacedDigit().foregroundStyle(.secondary)
+                        }
+                        Text(k.name)
+                        if !k.ort.isEmpty { Text(k.ort).foregroundStyle(.secondary) }
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 6)
+            }
         }
         .onAppear {
             Kundennummern.vergeben(context)
@@ -321,6 +356,12 @@ struct KundenWahl: View {
         .onChange(of: auswahl?.kundennummer) {
             if let n = auswahl?.kundennummer, n > 0, Int(nummerText) != n { nummerText = "\(n)" }
         }
+    }
+
+    private func waehlen(_ k: Partner) {
+        auswahl = k
+        nummerText = k.kundennummer > 0 ? "\(k.kundennummer)" : k.name
+        fokus = false
     }
 
     private func uebernehmen() {
