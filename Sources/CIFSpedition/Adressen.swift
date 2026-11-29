@@ -223,7 +223,7 @@ struct AdressWahl: View {
                 TextField("Firma oder Ort suchen …", text: $suche)
                     .labelsHidden()
                     .textFieldStyle(.roundedBorder)
-                    .frame(minWidth: 150)
+                    .frame(minWidth: 70, idealWidth: 130, maxWidth: .infinity)
                     .focused($fokus)
                     .onSubmit { if let p = treffer.first { waehlen(p) } }
                 Picker(rolle.rawValue, selection: $auswahl) {
@@ -240,6 +240,7 @@ struct AdressWahl: View {
                     }
                 }
                 .labelsHidden()
+                .frame(maxWidth: 190)
                 Button {
                     neu = true
                 } label: {
