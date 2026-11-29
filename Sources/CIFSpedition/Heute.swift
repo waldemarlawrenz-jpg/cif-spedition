@@ -39,6 +39,8 @@ struct HeuteView: View {
     @AppStorage(Einstellung.ordnerBasis.rawValue) private var basis = Einstellung.ordnerBasis.standard
     /// Gruppen, die ganz aufgeklappt sind (sonst nur die ersten Aufträge)
     @State private var ganz: Set<String> = []
+    @AppStorage(AuftragFenster.einstellung) private var imFenster = false
+    @Environment(\.openWindow) private var openWindow
 
     private static let vorschau = 6
     private static let reihenfolge = ["auftrag", "reederei", "airline", "trucker", "verladung",
@@ -180,9 +182,12 @@ struct HeuteView: View {
                     .foregroundStyle(g.farbe)
             }
             ForEach(sichtbar) { a in
-                HeuteZeile(auftrag: a, gruppe: g.id, gewaehlt: auswahl == a.persistentModelID) {
-                    auswahl = a.persistentModelID
-                }
+                HeuteZeile(auftrag: a, gruppe: g.id, gewaehlt: auswahl == a.persistentModelID,
+                           oeffnen: {
+                               auswahl = a.persistentModelID
+                               if imFenster { openWindow(id: AuftragFenster.kennung, value: a.persistentModelID) }
+                           },
+                           imFenster: { openWindow(id: AuftragFenster.kennung, value: a.persistentModelID) })
             }
             if !alle {
                 Button("Alle \(g.auftraege.count) anzeigen") { ganz.insert(g.id) }
@@ -247,6 +252,8 @@ private struct HeuteZeile: View {
     let gruppe: String
     let gewaehlt: Bool
     var oeffnen: () -> Void
+    /// Doppelklick: in einem eigenen Fenster öffnen
+    var imFenster: () -> Void
 
     /// Ladedatum vorbei, aber noch nicht gebucht
     private var ueberfaellig: Bool {
@@ -278,14 +285,21 @@ private struct HeuteZeile: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+        .background(auftrag.status == .abgerechnet ? Color.green.opacity(0.2) : Color(nsColor: .controlBackgroundColor),
+                    in: RoundedRectangle(cornerRadius: 8))
         .overlay {
             RoundedRectangle(cornerRadius: 8)
                 .stroke(gewaehlt ? Color.accentColor : Color.secondary.opacity(0.18), lineWidth: gewaehlt ? 2 : 1)
         }
         .contentShape(RoundedRectangle(cornerRadius: 8))
+        .onTapGesture(count: 2, perform: imFenster)
         .onTapGesture(perform: oeffnen)
-        .contextMenu { StatusMenue(auftrag: auftrag) }
+        .contextMenu {
+            Button("In eigenem Fenster öffnen", action: imFenster)
+            Divider()
+            StatusMenue(auftrag: auftrag)
+        }
+        .help("Klick: Auftrag öffnen · Doppelklick: in eigenem Fenster")
     }
 
     /// Was sich direkt in der Zeile erledigen lässt

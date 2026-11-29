@@ -32,6 +32,14 @@ struct AuftragListe: View {
     /// "woche" = Wochenplan mit den Tagen als Spalten
     @AppStorage("auftragAnsicht") private var ansichtRaw = "zeilen"
 
+    /// Schmale Zeilen ohne Eingabefelder – für Tage mit sehr vielen Verladungen
+    @AppStorage("auftragKompakt") private var kompakt = false
+    /// Zugeklappte Tage bzw. Wochen/Monate (nur die Kopfzeile mit den Zahlen bleibt sichtbar)
+    @State private var zugeklappt: Set<String> = []
+    @AppStorage(AuftragFenster.einstellung) private var imFenster = false
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.defaultMinListRowHeight) private var normaleZeilenhoehe
+
     /// Wochenplan statt Liste (bei einer Suche immer die Liste mit allen Treffern)
     private var alsWoche: Bool { ansichtRaw == "woche" && suche.isEmpty }
 
@@ -149,6 +157,7 @@ struct AuftragListe: View {
             kennzahlen(basis)
             if markiert.count > 1 { sammelLeiste }
             if !suche.isEmpty { suchHinweis }
+            if !alsWoche && gruppenListe.count > 1 { sprungleiste(gruppenListe) }
             if alsWoche {
                 wochenplan(basis)
             } else {
@@ -165,21 +174,20 @@ struct AuftragListe: View {
                 }
                 ForEach(gruppenListe) { g in
                     Section {
-                        ForEach(g.auftraege) { a in
-                            Group {
-                                if zeilen {
-                                    AuftragTabellenZeile(auftrag: a, mitDatum: mitDatum, stufe: stufe)
-                                } else {
-                                    AuftragZeile(auftrag: a, mitDatum: mitDatum)
+                        if !zugeklappt.contains(g.id) {
+                            ForEach(g.auftraege) { a in
+                                Group {
+                                    if zeilen {
+                                        AuftragTabellenZeile(auftrag: a, mitDatum: mitDatum, stufe: stufe, kompakt: kompakt)
+                                    } else {
+                                        AuftragZeile(auftrag: a, mitDatum: mitDatum)
+                                    }
                                 }
+                                    .tag(a.persistentModelID)
                             }
-                                .tag(a.persistentModelID)
                         }
                     } header: {
-                        HStack(spacing: 10) {
-                            Text(g.titel).font(.callout.weight(.semibold)).foregroundStyle(.primary)
-                            Text(g.untertitel).font(.callout).foregroundStyle(.secondary)
-                        }
+                        gruppenKopf(g)
                     }
                 }
                 if gruppenListe.isEmpty {
@@ -188,9 +196,12 @@ struct AuftragListe: View {
                 }
             }
             .environment(\.doppelteNummern, doppelteNummern)
+            .environment(\.defaultMinListRowHeight, kompakt && zeilen ? 18 : normaleZeilenhoehe)
             .contextMenu(forSelectionType: PersistentIdentifier.self) { ids in
                 let liste = markierteAuftraege(ids)
                 if liste.count == 1, let a = liste.first {
+                    Button("In eigenem Fenster öffnen") { imFensterOeffnen([a.persistentModelID]) }
+                    Divider()
                     Button("Kopieren (gleiche Daten, neue Nummer) …") {
                         kopierAnzahl = 1
                         kopierVorlage = a
@@ -202,6 +213,9 @@ struct AuftragListe: View {
                 } else if liste.count > 1 {
                     sammelMenue(liste)
                 }
+            } primaryAction: { ids in
+                // Doppelklick (oder Eingabetaste): Auftrag in einem eigenen Fenster öffnen
+                imFensterOeffnen(ids)
             }
             .onExitCommand { markiert = [] }
             .onDeleteCommand {
@@ -306,7 +320,83 @@ struct AuftragListe: View {
 
     private func wochenplan(_ basis: [Auftrag]) -> some View {
         WochenplanView(auftraege: basis.filter { passt($0, kachel) && $0.status != .storniert },
-                       woche: stichtag, auswahl: $auswahl)
+                       woche: stichtag, auswahl: $auswahl, kompakt: kompakt)
+    }
+
+    // MARK: Eigenes Fenster, Tage zuklappen, zu einem Tag springen
+
+    private func imFensterOeffnen(_ ids: Set<PersistentIdentifier>) {
+        // höchstens ein paar Fenster auf einmal, falls sehr viele Aufträge markiert sind
+        for id in ids.prefix(5) { openWindow(id: AuftragFenster.kennung, value: id) }
+    }
+
+    /// Kopfzeile eines Tages (bzw. einer Woche / eines Monats): Klick klappt zu und auf, dahinter die Zahlen
+    private func gruppenKopf(_ g: Gruppe) -> some View {
+        let zu = zugeklappt.contains(g.id)
+        let offene = g.auftraege.filter { $0.status.istOffen }
+        let bc = offene.filter(\.bcFehlt).count
+        let trucker = offene.filter { passt($0, .trucker) }.count
+        return Button {
+            if zu { zugeklappt.remove(g.id) } else { zugeklappt.insert(g.id) }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: zu ? "chevron.right" : "chevron.down")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 12)
+                Text(g.titel).font(.callout.weight(.semibold)).foregroundStyle(.primary)
+                Text(g.untertitel).font(.callout).foregroundStyle(.secondary)
+                if bc > 0 {
+                    Text("\(bc) ohne BC").font(.caption.weight(.semibold)).foregroundStyle(.red)
+                }
+                if trucker > 0 {
+                    Text("\(trucker) ohne Trucker").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(zu ? "Aufklappen" : "Zuklappen – dann bleibt nur diese Zeile mit den Zahlen")
+    }
+
+    /// Leiste über der Liste: ein Knopf je Tag zum Hinspringen, dazu alles zu- oder aufklappen
+    private func sprungleiste(_ gruppen: [Gruppe]) -> some View {
+        HStack(spacing: 6) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(gruppen) { g in
+                        Button {
+                            zugeklappt.remove(g.id)
+                            scrollZiel = g.auftraege.first?.persistentModelID
+                        } label: {
+                            Text("\(g.titel) · \(g.auftraege.count)")
+                                .font(.caption)
+                                .lineLimit(1)
+                        }
+                        .controlSize(.small)
+                        .help("Zu diesem Abschnitt springen")
+                    }
+                }
+            }
+            Button("Nur heute") {
+                let heute = gruppen.first { g in
+                    g.auftraege.contains { Calendar.current.isDateInToday($0.abholdatum) }
+                }
+                guard let heute else { return }
+                zugeklappt = Set(gruppen.map(\.id)).subtracting([heute.id])
+                scrollZiel = heute.auftraege.first?.persistentModelID
+            }
+            .controlSize(.small)
+            .disabled(gruppierung != .kw || !istAktuell)
+            .help("Alle anderen Tage zuklappen")
+            Button(zugeklappt.isEmpty ? "Alle zuklappen" : "Alle aufklappen") {
+                zugeklappt = zugeklappt.isEmpty ? Set(gruppen.map(\.id)) : []
+            }
+            .controlSize(.small)
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
     }
 
     private var suchHinweis: some View {
@@ -413,6 +503,13 @@ struct AuftragListe: View {
             .labelsHidden()
             .fixedSize()
             .help("Zeilen: ein Auftrag je Zeile · Karten: zwei Zeilen je Auftrag · Wochenplan: die Tage als Spalten")
+            if ansichtRaw != "karten" {
+                Toggle(isOn: $kompakt) {
+                    Label("Kompakt", systemImage: "rectangle.compress.vertical")
+                }
+                .toggleStyle(.button)
+                .help("Schmale Zeilen ohne Eingabefelder – mehr Aufträge auf einen Blick")
+            }
             if ansichtRaw != "woche" {
                 Picker("Zeitraum", selection: $gruppierungRaw) {
                     Text("Je Woche").tag(Gruppierung.kw.rawValue)
@@ -544,6 +641,7 @@ struct AuftragListe: View {
         guard let erster = neue.first else { return }
         if neue.count == 1 {
             auswahl = erster.persistentModelID
+            if imFenster { imFensterOeffnen([erster.persistentModelID]) }
         } else {
             markiert = Set(neue.map(\.persistentModelID))
         }
@@ -659,6 +757,8 @@ struct AuftragTabellenZeile: View {
     let auftrag: Auftrag
     var mitDatum = true
     var stufe = 3
+    /// Schmale Zeile: BC und Container als Text statt als Eingabefelder
+    var kompakt = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -676,14 +776,21 @@ struct AuftragTabellenZeile: View {
                     .help(mitDatum ? auftrag.kurzzeile : auftrag.kurzzeileOhneDatum)
             }
             if stufe >= 2 {
-                SchnellNummern(auftrag: auftrag, kompakt: true)
-                    .frame(width: Spalte.nummern, alignment: .leading)
+                if kompakt {
+                    nummernText
+                        .frame(width: Spalte.nummern, alignment: .leading)
+                } else {
+                    SchnellNummern(auftrag: auftrag, kompakt: true)
+                        .frame(width: Spalte.nummern, alignment: .leading)
+                }
             }
             naechster
         }
-        .padding(.vertical, 2)
+        .font(kompakt ? .callout : .body)
+        .padding(.vertical, kompakt ? 0 : 2)
         .padding(.horizontal, 4)
-        .background(auftrag.bcFehlt ? Color.red.opacity(0.10) : Color.clear,
+        .background(auftrag.status == .abgerechnet ? Color.green.opacity(0.16)
+                        : (auftrag.bcFehlt ? Color.red.opacity(0.10) : Color.clear),
                     in: RoundedRectangle(cornerRadius: 6))
         .help(auftrag.bcFehlt ? "Die Buchungsnummer (BC) der Reederei fehlt noch" : "")
     }
@@ -697,6 +804,21 @@ struct AuftragTabellenZeile: View {
                 .foregroundStyle(auftrag.bcFehlt ? Color.red : Color.primary)
         }
         .frame(width: Spalte.nr, alignment: .leading)
+    }
+
+    /// BC und Container nur als Text (kompakte Liste) – eintragen im Auftrag oder auf der Seite „Heute“
+    private var nummernText: some View {
+        HStack(spacing: 10) {
+            if auftrag.transportart != .lkw {
+                Text(auftrag.bookingNummer.isEmpty ? "BC fehlt" : auftrag.bookingNummer)
+                    .foregroundStyle(auftrag.bcFehlt ? Color.red : Color.primary)
+                    .frame(width: 150, alignment: .leading)
+            }
+            Text(auftrag.containerNummer)
+                .foregroundStyle(.secondary)
+        }
+        .font(.callout.monospaced())
+        .lineLimit(1)
     }
 
     /// Kunde und dahinter die Auftragsnummer des Kunden
@@ -826,44 +948,72 @@ struct AuftragDetail: View {
     @State private var sprungZiel: String?
     @State private var sprungZaehler = 0
 
-    var body: some View {
-        ScrollViewReader { proxy in
-        Form {
-            MaskeKopf(auftrag: auftrag,
+    /// true = eigenes Fenster: Erfassung links, Ware/Kosten/Dokumente rechts – alles offen, ohne Aufklappen
+    var breit = false
+
+    @ViewBuilder private var linkeAbschnitte: some View {
+        MaskeKopf(auftrag: auftrag,
+                  mailKunde: { AuftragsMail.kunde(auftrag) },
+                  mailTrucker: { AuftragsMail.trucker(auftrag) },
+                  waehlen: springe)
+        EntwurfHinweis(auftrag: auftrag)
+        AblaufSection(auftrag: auftrag,
+                      rechnung: rechnungErstellen,
                       mailKunde: { AuftragsMail.kunde(auftrag) },
                       mailTrucker: { AuftragsMail.trucker(auftrag) },
-                      waehlen: springe)
-            EntwurfHinweis(auftrag: auftrag)
-            AblaufSection(auftrag: auftrag,
-                          rechnung: rechnungErstellen,
-                          mailKunde: { AuftragsMail.kunde(auftrag) },
-                          mailTrucker: { AuftragsMail.trucker(auftrag) },
-                          sprungZiel: sprungZiel,
-                          sprungZaehler: sprungZaehler)
+                      sprungZiel: sprungZiel,
+                      sprungZaehler: sprungZaehler)
+    }
 
+    @ViewBuilder private var untereAbschnitte: some View {
+        if !breit {
             Section {
                 Aufklapper(titel: "Ware, Kosten & Notizen", symbol: "shippingbox", offen: $kostenOffen)
             }
-            if kostenOffen {
-                wareSection
-                packstueckeSection
-                kalkulation
-                Section("Notizen") {
-                    TextEditor(text: $auftrag.notizen)
-                        .frame(minHeight: 80)
-                        .font(.body)
-                }
+        }
+        if breit || kostenOffen {
+            wareSection
+            packstueckeSection
+            kalkulation
+            Section("Notizen") {
+                TextEditor(text: $auftrag.notizen)
+                    .frame(minHeight: 80)
+                    .font(.body)
             }
+        }
+        if !breit {
             Section {
                 Aufklapper(titel: "Dokumente & Ordner", symbol: "folder", offen: $dokumenteOffen)
             }
-            if dokumenteOffen {
-                DokumentListe(auftrag: auftrag)
-                dokumente
-                ordner
+        }
+        if breit || dokumenteOffen {
+            DokumentListe(auftrag: auftrag)
+            dokumente
+            ordner
+        }
+    }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+        Group {
+            if breit {
+                HStack(spacing: 0) {
+                    Form { linkeAbschnitte }
+                        .formStyle(.grouped)
+                        .frame(minWidth: 460)
+                    Divider()
+                    Form { untereAbschnitte }
+                        .formStyle(.grouped)
+                        .frame(minWidth: 400, idealWidth: 460, maxWidth: 560)
+                }
+            } else {
+                Form {
+                    linkeAbschnitte
+                    untereAbschnitte
+                }
+                .formStyle(.grouped)
             }
         }
-        .formStyle(.grouped)
         .onChange(of: sprungZaehler) {
             guard let ziel = sprungZiel else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {

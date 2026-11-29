@@ -37,6 +37,8 @@ struct WochenplanView: View {
     /// Irgendein Tag der gezeigten Woche
     let woche: Date
     @Binding var auswahl: PersistentIdentifier?
+    /// Einzeilige Karten (für Tage mit sehr vielen Verladungen)
+    var kompakt = false
 
     private var kalender: Calendar { Zeitraeume.kalender }
 
@@ -62,7 +64,7 @@ struct WochenplanView: View {
         ScrollView(.horizontal) {
             HStack(alignment: .top, spacing: 10) {
                 ForEach(tage, id: \.self) { tag in
-                    TagesSpalte(tag: tag, auftraege: liste(am: tag), auswahl: $auswahl)
+                    TagesSpalte(tag: tag, auftraege: liste(am: tag), auswahl: $auswahl, kompakt: kompakt)
                 }
             }
             .padding(.horizontal, 16)
@@ -76,8 +78,14 @@ private struct TagesSpalte: View {
     let tag: Date
     let auftraege: [Auftrag]
     @Binding var auswahl: PersistentIdentifier?
+    var kompakt = false
+    @AppStorage(AuftragFenster.einstellung) private var imFenster = false
+    @Environment(\.openWindow) private var openWindow
 
     private var istHeute: Bool { Calendar.current.isDateInToday(tag) }
+
+    /// Wie viele Aufträge an diesem Tag noch ohne Buchungsnummer sind
+    private var bcFehlt: Int { auftraege.filter(\.bcFehlt).count }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -86,6 +94,15 @@ private struct TagesSpalte: View {
                     .font(.headline)
                     .foregroundStyle(istHeute ? Color.accentColor : Color.primary)
                 Spacer()
+                if bcFehlt > 0 {
+                    Text("\(bcFehlt) BC")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(Color.red.opacity(0.15), in: Capsule())
+                        .foregroundStyle(.red)
+                        .help("\(bcFehlt) Aufträge ohne Buchungsnummer (BC)")
+                }
                 Text("\(auftraege.count)")
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 7)
@@ -94,15 +111,23 @@ private struct TagesSpalte: View {
                     .foregroundStyle(.secondary)
             }
             ScrollView {
-                LazyVStack(spacing: 6) {
+                LazyVStack(spacing: kompakt ? 3 : 6) {
                     ForEach(auftraege) { a in
-                        Button {
-                            auswahl = a.persistentModelID
-                        } label: {
-                            PlanKarte(auftrag: a, gewaehlt: auswahl == a.persistentModelID)
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu { StatusMenue(auftrag: a) }
+                        PlanKarte(auftrag: a, gewaehlt: auswahl == a.persistentModelID, kompakt: kompakt)
+                            .onTapGesture(count: 2) {
+                                openWindow(id: AuftragFenster.kennung, value: a.persistentModelID)
+                            }
+                            .onTapGesture {
+                                auswahl = a.persistentModelID
+                                if imFenster { openWindow(id: AuftragFenster.kennung, value: a.persistentModelID) }
+                            }
+                            .contextMenu {
+                                Button("In eigenem Fenster öffnen") {
+                                    openWindow(id: AuftragFenster.kennung, value: a.persistentModelID)
+                                }
+                                Divider()
+                                StatusMenue(auftrag: a)
+                            }
                     }
                     if auftraege.isEmpty {
                         Text("Keine Verladung")
@@ -124,6 +149,8 @@ private struct TagesSpalte: View {
 struct PlanKarte: View {
     let auftrag: Auftrag
     let gewaehlt: Bool
+    /// Nur die erste Zeile (Kunde, BC-Hinweis, Nummer) – Route und nächster Schritt stehen im Tooltip
+    var kompakt = false
 
     var body: some View {
         let farbe = auftrag.naechsteFarbe
@@ -148,21 +175,24 @@ struct PlanKarte: View {
                     .foregroundStyle(.secondary)
                     .help(auftrag.nummer)
             }
-            Text(auftrag.route)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            HStack(spacing: 5) {
-                Circle().fill(farbe).frame(width: 7, height: 7)
-                Text(auftrag.naechsterText)
+            if !kompakt {
+                Text(auftrag.route)
                     .font(.caption)
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
+                HStack(spacing: 5) {
+                    Circle().fill(farbe).frame(width: 7, height: 7)
+                    Text(auftrag.naechsterText)
+                        .font(.caption)
+                        .lineLimit(1)
+                }
             }
         }
         .padding(.horizontal, 9)
-        .padding(.vertical, 7)
+        .padding(.vertical, kompakt ? 3 : 7)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+        .background(auftrag.status == .abgerechnet ? Color.green.opacity(0.2) : Color(nsColor: .controlBackgroundColor),
+                    in: RoundedRectangle(cornerRadius: 8))
         .overlay(alignment: .leading) {
             UnevenRoundedRectangle(topLeadingRadius: 8, bottomLeadingRadius: 8)
                 .fill(farbe)
@@ -178,6 +208,7 @@ struct PlanKarte: View {
 
     private var hilfe: String {
         var teile = [auftrag.nummer]
+        if kompakt { teile += [auftrag.route, "Als Nächstes: " + auftrag.naechsterText] }
         if !auftrag.containerNummer.isEmpty { teile.append(auftrag.containerNummer) }
         if let t = auftrag.trucker { teile.append("Trucker: " + t.name) }
         return teile.joined(separator: " · ")

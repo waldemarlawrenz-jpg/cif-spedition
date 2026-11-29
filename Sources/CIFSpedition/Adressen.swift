@@ -194,30 +194,76 @@ struct AdressWahl: View {
     /// Zusätzlich oben in der Liste (z. B. der Kunde selbst als Ladestelle)
     var zusatz: Partner? = nil
     @State private var neu = false
+    @State private var suche = ""
+    @FocusState private var fokus: Bool
 
     private var liste: [Partner] {
         partner.filter { $0.rolle == rolle || weitereRollen.contains($0.rolle) }
             .sorted { ($0.ort, $0.name) < ($1.ort, $1.name) }
     }
 
+    /// Suche nach Firma, Ort, PLZ oder Straße. Eine Ladestelle kann jede Firma sein
+    /// (auch ein Kunde), deshalb wird dort in allen Adressen gesucht.
+    private var treffer: [Partner] {
+        let t = suche.trimmingCharacters(in: .whitespaces)
+        guard fokus, !t.isEmpty else { return [] }
+        let kandidaten = rolle == .ladestelle ? partner.filter { $0.rolle != .schiff } : liste
+        func passt(_ p: Partner, _ w: String) -> Bool {
+            p.name.localizedStandardContains(w) || p.ort.localizedStandardContains(w)
+                || p.plz.hasPrefix(w) || p.strasse.localizedStandardContains(w)
+        }
+        let worte = t.split(separator: " ").map(String.init)
+        let gefunden = kandidaten.filter { p in worte.allSatisfy { passt(p, $0) } }
+        return Array(gefunden.sorted { ($0.ort, $0.name) < ($1.ort, $1.name) }.prefix(10))
+    }
+
     var body: some View {
-        HStack(spacing: 6) {
-            Picker(rolle.rawValue, selection: $auswahl) {
-                Text("– bitte wählen –").tag(nil as Partner?)
-                if let zusatz {
-                    Text("\(zusatz.name) (Kundenadresse)").tag(zusatz as Partner?)
+        VStack(alignment: .trailing, spacing: 4) {
+            HStack(spacing: 6) {
+                TextField("Firma oder Ort suchen …", text: $suche)
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+                    .frame(minWidth: 150)
+                    .focused($fokus)
+                    .onSubmit { if let p = treffer.first { waehlen(p) } }
+                Picker(rolle.rawValue, selection: $auswahl) {
+                    Text("– bitte wählen –").tag(nil as Partner?)
+                    if let zusatz {
+                        Text("\(zusatz.name) (Kundenadresse)").tag(zusatz as Partner?)
+                    }
+                    if let a = auswahl, a.persistentModelID != zusatz?.persistentModelID,
+                       !liste.contains(where: { $0.persistentModelID == a.persistentModelID }) {
+                        Text(a.ort.isEmpty ? a.name : "\(a.ort) · \(a.name)").tag(a as Partner?)
+                    }
+                    ForEach(liste) { p in
+                        Text(p.ort.isEmpty ? p.name : "\(p.ort) · \(p.name)").tag(p as Partner?)
+                    }
                 }
-                ForEach(liste) { p in
-                    Text(p.ort.isEmpty ? p.name : "\(p.ort) · \(p.name)").tag(p as Partner?)
+                .labelsHidden()
+                Button {
+                    neu = true
+                } label: {
+                    Image(systemName: "plus")
                 }
+                .help("\(rolle.rawValue) neu anlegen")
             }
-            .labelsHidden()
-            Button {
-                neu = true
-            } label: {
-                Image(systemName: "plus")
+            ForEach(treffer) { p in
+                Button { waehlen(p) } label: {
+                    HStack(spacing: 6) {
+                        Text(p.name)
+                        Text([p.plz, p.ort].filter { !$0.isEmpty }.joined(separator: " "))
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 6)
             }
-            .help("\(rolle.rawValue) neu anlegen")
+            if fokus, !suche.trimmingCharacters(in: .whitespaces).isEmpty, treffer.isEmpty {
+                Text("Nichts gefunden – mit + neu anlegen")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
         .sheet(isPresented: $neu) {
             NeueAdresseSheet(rolle: rolle) { p in
@@ -226,6 +272,13 @@ struct AdressWahl: View {
                 try? context.save()
             }
         }
+    }
+
+    private func waehlen(_ p: Partner) {
+        // vorhandene Firma als Ladestelle: eigene Adresse wird bei Bedarf mit der Rolle verwendet
+        auswahl = p
+        suche = ""
+        fokus = false
     }
 }
 

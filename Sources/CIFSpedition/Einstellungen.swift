@@ -136,8 +136,32 @@ struct EinstellungenView: View {
 
             OrdnerEinstellungen()
                 .tabItem { Label("Nummern & Ordner", systemImage: "folder") }
+
+            BedienungEinstellungen()
+                .tabItem { Label("Bedienung", systemImage: "hand.tap") }
         }
         .frame(width: 560, height: 560)
+    }
+}
+
+struct BedienungEinstellungen: View {
+    @AppStorage(AuftragFenster.einstellung) private var imFenster = false
+    @AppStorage("auftragKompakt") private var kompakt = false
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Aufträge in einem eigenen Fenster öffnen", isOn: $imFenster)
+            } footer: {
+                Text("Aus: Ein Klick zeigt den Auftrag rechts neben der Liste. An: Die Liste bleibt über die ganze Breite stehen, neue Aufträge und Klicks auf „Heute“ und im Wochenplan öffnen ein eigenes Fenster. Ein Doppelklick in der Auftragsliste öffnet immer ein eigenes Fenster.")
+            }
+            Section {
+                Toggle("Kompakte Auftragsliste", isOn: $kompakt)
+            } footer: {
+                Text("Schmalere Zeilen ohne Eingabefelder – für Tage mit sehr vielen Verladungen. Lässt sich auch direkt über der Auftragsliste umschalten.")
+            }
+        }
+        .formStyle(.grouped)
     }
 }
 
