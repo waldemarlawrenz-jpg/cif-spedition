@@ -214,6 +214,10 @@ final class Auftrag {
     /// Z-Nummer (Zoll)
     var zNummer: String = ""
     var notizen: String = ""
+    /// Storno: der Auftrag bleibt erhalten, der Mitarbeiter erklärt, was passiert ist
+    var stornoGrund: String = ""
+    var stornoAm: Date = Date.distantPast
+    var stornoVon: String = ""
 
     /// Pfad des Auftragsordners im iCloud-Laufwerk (leer = noch kein Ordner)
     var ordnerPfad: String = ""

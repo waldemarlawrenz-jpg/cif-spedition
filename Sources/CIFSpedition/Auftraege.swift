@@ -470,7 +470,7 @@ struct AuftragListe: View {
         }
         Divider()
         Button("Archivieren") { for a in liste { a.status = .archiviert } }
-        Button("Stornieren") { for a in liste { a.status = .storniert } }
+        Button("Stornieren …") { Storno.fragen(Array(liste)) }
         Button("Wieder öffnen") {
             for a in liste where a.status == .storniert || a.status == .archiviert { a.wiederOeffnen() }
         }
@@ -766,9 +766,13 @@ struct AuftragTabellenZeile: View {
             if stufe >= 3 {
                 kundeMitRef
                     .frame(width: Spalte.kunde, alignment: .leading)
-                Text(mitDatum ? auftrag.kurzzeile : auftrag.kurzzeileOhneDatum)
+                // Storniert: die Anmerkung des Mitarbeiters steht direkt in der Zeile
+                Text(auftrag.status == .storniert && !auftrag.stornoGrund.isEmpty
+                     ? "Storniert – \(auftrag.stornoGrund)"
+                     : (mitDatum ? auftrag.kurzzeile : auftrag.kurzzeileOhneDatum))
                     .lineLimit(1)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(auftrag.status == .storniert ? Color.orange : Color.secondary)
+                    .help(auftrag.status == .storniert ? "\(auftrag.stornoGrund)\n\(auftrag.stornoVon) · \(auftrag.stornoAm.deutsch)" : "")
                     .frame(minWidth: Spalte.route, maxWidth: .infinity, alignment: .leading)
             } else {
                 kundeMitRef
@@ -952,6 +956,7 @@ struct AuftragDetail: View {
     var breit = false
 
     @ViewBuilder private var linkeAbschnitte: some View {
+        StornoHinweis(auftrag: auftrag)
         MaskeKopf(auftrag: auftrag,
                   mailKunde: { AuftragsMail.kunde(auftrag) },
                   mailTrucker: { AuftragsMail.trucker(auftrag) },

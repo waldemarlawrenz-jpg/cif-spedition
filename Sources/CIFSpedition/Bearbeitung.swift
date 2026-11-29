@@ -360,8 +360,79 @@ extension Auftrag {
 
     /// Stornierten oder archivierten Auftrag wieder öffnen
     func wiederOeffnen() {
+        // Storno bleibt nachvollziehbar: als Zeile in den Notizen festhalten
+        if status == .storniert, !stornoGrund.isEmpty {
+            let zeile = "Storniert am \(stornoAm.deutsch) von \(stornoVon): \(stornoGrund) (wieder geöffnet)"
+            notizen = notizen.isEmpty ? zeile : notizen + "\n" + zeile
+        }
+        stornoGrund = ""
+        stornoAm = Date.distantPast
+        stornoVon = ""
         status = .angelegt
         statusBerechnen()
+    }
+
+    /// Auftrag stornieren: bleibt in der Liste (unter „Archiv anzeigen“), mit Begründung und Mitarbeiter
+    func stornieren(grund: String) {
+        stornoGrund = grund.trimmingCharacters(in: .whitespacesAndNewlines)
+        stornoAm = Date()
+        stornoVon = Team.aktuell
+        status = .storniert
+    }
+}
+
+enum Storno {
+    /// Fragt nach dem Grund und storniert dann. Ohne Begründung wird nicht storniert.
+    @MainActor
+    static func fragen(_ liste: [Auftrag]) {
+        let offen = liste.filter { $0.status != .storniert }
+        guard !offen.isEmpty else { return }
+        var hinweis = ""
+        while true {
+            let a = NSAlert()
+            a.alertStyle = .warning
+            a.messageText = offen.count == 1 ? "Auftrag \(offen[0].nummer) stornieren?" : "\(offen.count) Aufträge stornieren?"
+            a.informativeText = (hinweis.isEmpty ? "" : hinweis + "\n\n")
+                + "Der Auftrag bleibt erhalten und lässt sich wieder öffnen. Bitte kurz erklären, was passiert ist – "
+                + "z. B. „Kunde hat die Verladung abgesagt“."
+            let feld = NSTextField(frame: NSRect(x: 0, y: 0, width: 380, height: 70))
+            feld.placeholderString = "Was ist passiert?"
+            feld.usesSingleLineMode = false
+            feld.cell?.wraps = true
+            feld.cell?.isScrollable = false
+            a.accessoryView = feld
+            a.addButton(withTitle: "Stornieren")
+            a.addButton(withTitle: "Abbrechen")
+            a.window.initialFirstResponder = feld
+            guard a.runModal() == .alertFirstButtonReturn else { return }
+            let grund = feld.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if grund.isEmpty { hinweis = "Ohne Begründung kann nicht storniert werden."; continue }
+            for x in offen { x.stornieren(grund: grund) }
+            return
+        }
+    }
+}
+
+/// Hinweis oben im Auftrag: wer wann warum storniert hat
+struct StornoHinweis: View {
+    let auftrag: Auftrag
+    var body: some View {
+        if auftrag.status == .storniert {
+            Section {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("Storniert – Anmerkung", systemImage: "xmark.circle.fill")
+                        .font(.headline)
+                        .foregroundStyle(.orange)
+                    if auftrag.stornoGrund.isEmpty {
+                        Text("Ohne Begründung storniert.").foregroundStyle(.secondary)
+                    } else {
+                        Text(auftrag.stornoGrund)
+                        Text("\(auftrag.stornoVon.isEmpty ? "–" : auftrag.stornoVon) · \(auftrag.stornoAm.deutsch)")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
     }
 }
 

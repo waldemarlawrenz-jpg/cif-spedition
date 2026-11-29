@@ -33,7 +33,12 @@ struct FensterKopf: View {
                 .foregroundStyle(.red)
                 .help("Die Buchungsnummer der Reederei fehlt noch – klicken, um sie einzutragen")
             }
-            if let n = auftrag.naechsterSchritt {
+            if auftrag.status == .storniert {
+                Label("Storniert: \(auftrag.stornoGrund.isEmpty ? "ohne Anmerkung" : auftrag.stornoGrund)",
+                      systemImage: "xmark.circle.fill")
+                    .foregroundStyle(.orange)
+                    .lineLimit(1)
+            } else if let n = auftrag.naechsterSchritt {
                 Label("Als Nächstes: \(n.titel)", systemImage: n.symbol)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
