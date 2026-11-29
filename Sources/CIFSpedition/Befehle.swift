@@ -41,6 +41,9 @@ struct AuftragBefehle: Commands {
             Button("Ladestellen aus Liste importieren …") {
                 NotificationCenter.default.post(name: .cifLadestellenImport, object: nil)
             }
+            Button("Buchungsnummern aus BC-Dateien lesen") {
+                NotificationCenter.default.post(name: .cifBCLesen, object: nil)
+            }
         }
         CommandMenu("Auftrag") {
             if let a = auftrag {

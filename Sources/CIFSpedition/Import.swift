@@ -531,6 +531,11 @@ enum AuftragsImport {
         return "\(neu) Einträge neu angelegt, \(ergaenzt) vorhandene ergänzt.\nLadestellen, Leerdepots und Terminals findest du unter „Kunden & Partner“."
     }
 
+    @MainActor
+    static func bcNummernLesen(in context: ModelContext) async -> String {
+        await BuchungsErkennung.nummernLesen(in: context)
+    }
+
     // MARK: - Ordner finden
 
     /// Alle Ordner, deren Name mit einer Auftragsnummer beginnt (mind. 8 Ziffern, beginnt mit "20").
