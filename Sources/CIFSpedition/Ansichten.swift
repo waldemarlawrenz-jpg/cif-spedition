@@ -191,7 +191,8 @@ struct PlanKarte: View {
         .padding(.horizontal, 9)
         .padding(.vertical, kompakt ? 3 : 7)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+        .background(auftrag.status == .abgerechnet ? Color.green.opacity(0.2) : Color(nsColor: .controlBackgroundColor),
+                    in: RoundedRectangle(cornerRadius: 8))
         .overlay(alignment: .leading) {
             UnevenRoundedRectangle(topLeadingRadius: 8, bottomLeadingRadius: 8)
                 .fill(farbe)

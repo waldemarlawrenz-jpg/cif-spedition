@@ -68,10 +68,10 @@ struct CIFSpeditionApp: App {
         WindowGroup("Auftrag", id: AuftragFenster.kennung, for: PersistentIdentifier.self) { $id in
             AuftragFenster(id: id)
                 .environment(\.locale, deLocale)
-                .frame(minWidth: 480, minHeight: 520)
+                .frame(minWidth: 940, minHeight: 560)
         }
         .modelContainer(container)
-        .defaultSize(width: 640, height: 860)
+        .defaultSize(width: 1120, height: 840)
 
         Settings {
             EinstellungenView()
@@ -340,7 +340,7 @@ struct AuftragFenster: View {
 
     var body: some View {
         if let a = auftrag, !a.isDeleted {
-            AuftragDetail(auftrag: a)
+            AuftragDetail(auftrag: a, breit: true)
                 .focusedSceneValue(\.aktuellerAuftrag, a)
         } else {
             ContentUnavailableView("Auftrag nicht mehr vorhanden", systemImage: "shippingbox",

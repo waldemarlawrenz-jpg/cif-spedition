@@ -789,7 +789,8 @@ struct AuftragTabellenZeile: View {
         .font(kompakt ? .callout : .body)
         .padding(.vertical, kompakt ? 0 : 2)
         .padding(.horizontal, 4)
-        .background(auftrag.bcFehlt ? Color.red.opacity(0.10) : Color.clear,
+        .background(auftrag.status == .abgerechnet ? Color.green.opacity(0.16)
+                        : (auftrag.bcFehlt ? Color.red.opacity(0.10) : Color.clear),
                     in: RoundedRectangle(cornerRadius: 6))
         .help(auftrag.bcFehlt ? "Die Buchungsnummer (BC) der Reederei fehlt noch" : "")
     }
@@ -947,44 +948,72 @@ struct AuftragDetail: View {
     @State private var sprungZiel: String?
     @State private var sprungZaehler = 0
 
-    var body: some View {
-        ScrollViewReader { proxy in
-        Form {
-            MaskeKopf(auftrag: auftrag,
+    /// true = eigenes Fenster: Erfassung links, Ware/Kosten/Dokumente rechts – alles offen, ohne Aufklappen
+    var breit = false
+
+    @ViewBuilder private var linkeAbschnitte: some View {
+        MaskeKopf(auftrag: auftrag,
+                  mailKunde: { AuftragsMail.kunde(auftrag) },
+                  mailTrucker: { AuftragsMail.trucker(auftrag) },
+                  waehlen: springe)
+        EntwurfHinweis(auftrag: auftrag)
+        AblaufSection(auftrag: auftrag,
+                      rechnung: rechnungErstellen,
                       mailKunde: { AuftragsMail.kunde(auftrag) },
                       mailTrucker: { AuftragsMail.trucker(auftrag) },
-                      waehlen: springe)
-            EntwurfHinweis(auftrag: auftrag)
-            AblaufSection(auftrag: auftrag,
-                          rechnung: rechnungErstellen,
-                          mailKunde: { AuftragsMail.kunde(auftrag) },
-                          mailTrucker: { AuftragsMail.trucker(auftrag) },
-                          sprungZiel: sprungZiel,
-                          sprungZaehler: sprungZaehler)
+                      sprungZiel: sprungZiel,
+                      sprungZaehler: sprungZaehler)
+    }
 
+    @ViewBuilder private var untereAbschnitte: some View {
+        if !breit {
             Section {
                 Aufklapper(titel: "Ware, Kosten & Notizen", symbol: "shippingbox", offen: $kostenOffen)
             }
-            if kostenOffen {
-                wareSection
-                packstueckeSection
-                kalkulation
-                Section("Notizen") {
-                    TextEditor(text: $auftrag.notizen)
-                        .frame(minHeight: 80)
-                        .font(.body)
-                }
+        }
+        if breit || kostenOffen {
+            wareSection
+            packstueckeSection
+            kalkulation
+            Section("Notizen") {
+                TextEditor(text: $auftrag.notizen)
+                    .frame(minHeight: 80)
+                    .font(.body)
             }
+        }
+        if !breit {
             Section {
                 Aufklapper(titel: "Dokumente & Ordner", symbol: "folder", offen: $dokumenteOffen)
             }
-            if dokumenteOffen {
-                DokumentListe(auftrag: auftrag)
-                dokumente
-                ordner
+        }
+        if breit || dokumenteOffen {
+            DokumentListe(auftrag: auftrag)
+            dokumente
+            ordner
+        }
+    }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+        Group {
+            if breit {
+                HStack(spacing: 0) {
+                    Form { linkeAbschnitte }
+                        .formStyle(.grouped)
+                        .frame(minWidth: 460)
+                    Divider()
+                    Form { untereAbschnitte }
+                        .formStyle(.grouped)
+                        .frame(minWidth: 400, idealWidth: 460, maxWidth: 560)
+                }
+            } else {
+                Form {
+                    linkeAbschnitte
+                    untereAbschnitte
+                }
+                .formStyle(.grouped)
             }
         }
-        .formStyle(.grouped)
         .onChange(of: sprungZaehler) {
             guard let ziel = sprungZiel else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
