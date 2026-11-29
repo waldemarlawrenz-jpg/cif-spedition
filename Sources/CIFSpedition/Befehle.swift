@@ -82,7 +82,7 @@ private struct AuftragMenue: View {
             Button("Wieder öffnen") { auftrag.wiederOeffnen() }
         } else {
             Button("Archivieren") { auftrag.status = .archiviert }
-            Button("Stornieren") { auftrag.status = .storniert }
+            Button("Stornieren …") { Storno.fragen([auftrag]) }
         }
     }
 }

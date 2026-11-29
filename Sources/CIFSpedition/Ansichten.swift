@@ -18,7 +18,7 @@ struct StatusMenue: View {
             Button("Wieder öffnen") { auftrag.wiederOeffnen() }
         } else {
             Button("Archivieren") { auftrag.status = .archiviert }
-            Button("Stornieren") { auftrag.status = .storniert }
+            Button("Stornieren …") { Storno.fragen([auftrag]) }
         }
         Divider()
         Button("Ordner im Finder öffnen") { AuftragsOrdner.oeffnen(auftrag) }

@@ -8,6 +8,53 @@ import AppKit
 // Darunter der Ablauf: erledigte Schritte einzeilig, der nächste Schritt offen mit genau
 // den Feldern, die dafür gebraucht werden. Alles Weitere ist eingeklappt.
 
+/// Schmale Kopfzeile im eigenen Fenster – bleibt beim Scrollen stehen:
+/// Nummer, Kunde, Status, was fehlt und der nächste Schritt auf einen Blick
+struct FensterKopf: View {
+    let auftrag: Auftrag
+    var waehlen: (AuftragStatus) -> Void = { _ in }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(auftrag.nummer)
+                .font(.headline)
+                .monospacedDigit()
+                .textSelection(.enabled)
+            Text(auftrag.kunde?.name ?? "Kunde fehlt")
+                .foregroundStyle(auftrag.kunde == nil ? Color.red : Color.primary)
+                .lineLimit(1)
+            StatusBadge(text: auftrag.statusText, farbe: auftrag.status.farbe)
+            Spacer(minLength: 8)
+            if auftrag.bcFehlt {
+                Button { waehlen(.gebuchtReeder) } label: {
+                    Label("BC fehlt", systemImage: "exclamationmark.triangle.fill")
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.red)
+                .help("Die Buchungsnummer der Reederei fehlt noch – klicken, um sie einzutragen")
+            }
+            if auftrag.status == .storniert {
+                Label("Storniert: \(auftrag.stornoGrund.isEmpty ? "ohne Anmerkung" : auftrag.stornoGrund)",
+                      systemImage: "xmark.circle.fill")
+                    .foregroundStyle(.orange)
+                    .lineLimit(1)
+            } else if let n = auftrag.naechsterSchritt {
+                Label("Als Nächstes: \(n.titel)", systemImage: n.symbol)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            } else {
+                Label("Alle Schritte erledigt", systemImage: "checkmark.seal.fill")
+                    .foregroundStyle(.green)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.bar)
+        .background(auftrag.status == .abgerechnet ? Color.green.opacity(0.15) : Color.clear)
+        .overlay(alignment: .bottom) { Divider() }
+    }
+}
+
 struct MaskeKopf: View {
     @Bindable var auftrag: Auftrag
     var mailKunde: () -> Void
@@ -43,7 +90,7 @@ struct MaskeKopf: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(auftrag.nummer)
-                        .font(.title2.bold())
+                        .font(.title2.weight(.semibold))
                         .monospacedDigit()
                         .fixedSize()
                         .textSelection(.enabled)
