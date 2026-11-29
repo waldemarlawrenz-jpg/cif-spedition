@@ -101,6 +101,7 @@ extension Notification.Name {
     static let cifSchnellsuche = Notification.Name("cifSchnellsuche")
     static let cifKundenImport = Notification.Name("cifKundenImport")
     static let cifLadestellenImport = Notification.Name("cifLadestellenImport")
+    static let cifBCLesen = Notification.Name("cifBCLesen")
 }
 
 struct ContentView: View {
@@ -183,6 +184,9 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: .cifLadestellenImport)) { _ in
             bereich = .partner
             DispatchQueue.main.async { ladestellenImportieren() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .cifBCLesen)) { _ in
+            Task { await buchungsnummernLesen() }
         }
         .sheet(isPresented: $schnellsuche) {
             Schnellsuche { a in
@@ -271,6 +275,15 @@ struct ContentView: View {
         let alert = NSAlert()
         alert.messageText = "Ladestellen importiert"
         alert.informativeText = AuftragsImport.ladestellenImportieren(aus: datei, in: context)
+        alert.runModal()
+    }
+
+    /// Buchungsnummern aus den BC-Dateien in den Auftragsordnern lesen (Menü „Ablage“)
+    private func buchungsnummernLesen() async {
+        let text = await AuftragsImport.bcNummernLesen(in: context)
+        let alert = NSAlert()
+        alert.messageText = "Buchungsnummern gelesen"
+        alert.informativeText = text
         alert.runModal()
     }
 
