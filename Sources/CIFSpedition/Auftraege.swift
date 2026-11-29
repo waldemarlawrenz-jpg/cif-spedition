@@ -1006,6 +1006,9 @@ struct AuftragDetail: View {
                         .formStyle(.grouped)
                         .frame(minWidth: 400, idealWidth: 460, maxWidth: 560)
                 }
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    FensterKopf(auftrag: auftrag, waehlen: springe)
+                }
             } else {
                 Form {
                     linkeAbschnitte
