@@ -421,6 +421,12 @@ enum AuftragsMail {
         let liste = empfaenger.split(whereSeparator: { $0 == "," || $0 == ";" || $0 == " " })
             .map(String.init)
             .filter { !$0.isEmpty }
+        // Mit Anhängen: fertige Nachricht (.eml mit „X-Unsent“) öffnen – so übernehmen Outlook und Apple Mail
+        // die Dateien wirklich als Anhang (über die Teilen-Funktion von macOS verschwinden sie bei Outlook)
+        if !anhaenge.isEmpty, let eml = entwurfsDatei(liste: liste, betreff: betreff, text: text, anhaenge: anhaenge) {
+            NSWorkspace.shared.open(eml)
+            return
+        }
         if let dienst = NSSharingService(named: .composeEmail) {
             dienst.recipients = liste
             dienst.subject = betreff
@@ -436,6 +442,38 @@ enum AuftragsMail {
         teile.path = liste.joined(separator: ",")
         teile.queryItems = [URLQueryItem(name: "subject", value: betreff), URLQueryItem(name: "body", value: text)]
         if let url = teile.url { NSWorkspace.shared.open(url) }
+    }
+
+    /// Mail als .eml im temporären Ordner: Empfänger, Betreff, Text und alle Anhänge, ungesendet
+    private static func entwurfsDatei(liste: [String], betreff: String, text: String, anhaenge: [URL]) -> URL? {
+        func kopf(_ t: String) -> String {
+            t.allSatisfy(\.isASCII) ? t : "=?UTF-8?B?\(Data(t.utf8).base64EncodedString())?="
+        }
+        func umbruch(_ d: Data) -> String {
+            d.base64EncodedString(options: [.lineLength76Characters, .endLineWithCarriageReturn, .endLineWithLineFeed])
+        }
+        let grenze = "CIF-" + UUID().uuidString
+        var m = "X-Unsent: 1\r\n"
+        if !liste.isEmpty { m += "To: \(liste.joined(separator: ", "))\r\n" }
+        m += "Subject: \(kopf(betreff))\r\nMIME-Version: 1.0\r\n"
+        m += "Content-Type: multipart/mixed; boundary=\"\(grenze)\"\r\n\r\n"
+        m += "--\(grenze)\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+        m += umbruch(Data(text.utf8)) + "\r\n"
+        for url in anhaenge {
+            guard let daten = try? Data(contentsOf: url) else { return nil }
+            let name = kopf(url.lastPathComponent)
+            let art = url.pathExtension.lowercased() == "pdf" ? "application/pdf" : "application/octet-stream"
+            m += "--\(grenze)\r\nContent-Type: \(art); name=\"\(name)\"\r\n"
+            m += "Content-Transfer-Encoding: base64\r\n"
+            m += "Content-Disposition: attachment; filename=\"\(name)\"\r\n\r\n"
+            m += umbruch(daten) + "\r\n"
+        }
+        m += "--\(grenze)--\r\n"
+        let ordner = FileManager.default.temporaryDirectory.appending(path: "CIF-Mails", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: ordner, withIntermediateDirectories: true)
+        let datei = ordner.appending(path: "Entwurf-\(UUID().uuidString.prefix(8)).eml")
+        guard (try? m.data(using: .utf8)?.write(to: datei)) != nil else { return nil }
+        return datei
     }
 
     private static func zeilen(_ paare: [(String, String)]) -> String {
