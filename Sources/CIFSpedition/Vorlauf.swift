@@ -479,7 +479,9 @@ enum AuftragsMail {
 
     private static func gruss(_ firma: Firma) -> String {
         let name = Team.aktuell
-        return ["Mit freundlichen Grüßen", "", name, firma.name, firma.absenderzeile,
+        // Firmenname steht schon in der Zeile davor – die Anschrift darunter ohne ihn
+        let anschrift = [firma.strasse, firma.plzOrt].filter { !$0.isEmpty }.joined(separator: " · ")
+        return ["Mit freundlichen Grüßen", "", name, firma.name, anschrift,
                 firma.telefon.isEmpty ? "" : "Tel. \(firma.telefon)", firma.email]
             .enumerated()
             .filter { $0.offset == 1 || !$0.element.isEmpty }
