@@ -268,27 +268,68 @@ struct AuftragListe: View {
             isPresented: Binding(get: { loeschKandidat != nil }, set: { if !$0 { loeschKandidat = nil } }),
             presenting: loeschKandidat
         ) { a in
-            Button("Löschen", role: .destructive) {
-                if auswahl == a.persistentModelID { auswahl = nil }
-                context.delete(a)
-                try? context.save()
+            let ordner = AuftragsOrdner.loeschbarerOrdner(a, alle: auftraege)
+            if let ordner {
+                Button("Auftrag und Ordner löschen", role: .destructive) {
+                    if auswahl == a.persistentModelID { auswahl = nil }
+                    context.delete(a)
+                    try? context.save()
+                    AuftragsOrdner.inDenPapierkorb([ordner])
+                }
+                .keyboardShortcut(.defaultAction)
+                Button("Nur den Auftrag löschen", role: .destructive) {
+                    if auswahl == a.persistentModelID { auswahl = nil }
+                    context.delete(a)
+                    try? context.save()
+                }
+            } else {
+                Button("Löschen", role: .destructive) {
+                    if auswahl == a.persistentModelID { auswahl = nil }
+                    context.delete(a)
+                    try? context.save()
+                }
+                .keyboardShortcut(.defaultAction)
             }
-            .keyboardShortcut(.defaultAction)
             Button("Abbrechen", role: .cancel) { loeschKandidat = nil }
-        } message: { _ in
-            Text("Packstücke und Kalkulation werden mitgelöscht. Rechnungen und der Auftragsordner bleiben erhalten.")
+        } message: { a in
+            if let ordner = AuftragsOrdner.loeschbarerOrdner(a, alle: auftraege) {
+                Text("Auch der Auftragsordner „\(ordner.lastPathComponent)“ mit \(AuftragsOrdner.dateienZahl(ordner)) Dateien wird in den Papierkorb gelegt – dort lässt er sich zurückholen. Packstücke und Kalkulation werden mitgelöscht, Rechnungen bleiben erhalten.")
+            } else {
+                Text("Packstücke und Kalkulation werden mitgelöscht. Rechnungen bleiben erhalten. Es gibt keinen Auftragsordner dazu.")
+            }
         }
         .confirmationDialog("\(markiert.count) Aufträge löschen?", isPresented: $sammelLoeschen) {
-            Button("\(markiert.count) Aufträge löschen", role: .destructive) {
-                for a in markierteAuftraege(markiert) { context.delete(a) }
-                markiert = []
-                auswahl = nil
-                try? context.save()
+            let ordner = markierteAuftraege(markiert).compactMap { AuftragsOrdner.loeschbarerOrdner($0, alle: auftraege) }
+            if !ordner.isEmpty {
+                Button("\(markiert.count) Aufträge und \(ordner.count) Ordner löschen", role: .destructive) {
+                    for a in markierteAuftraege(markiert) { context.delete(a) }
+                    markiert = []
+                    auswahl = nil
+                    try? context.save()
+                    AuftragsOrdner.inDenPapierkorb(ordner)
+                }
+                .keyboardShortcut(.defaultAction)
+                Button("Nur die Aufträge löschen", role: .destructive) {
+                    for a in markierteAuftraege(markiert) { context.delete(a) }
+                    markiert = []
+                    auswahl = nil
+                    try? context.save()
+                }
+            } else {
+                Button("\(markiert.count) Aufträge löschen", role: .destructive) {
+                    for a in markierteAuftraege(markiert) { context.delete(a) }
+                    markiert = []
+                    auswahl = nil
+                    try? context.save()
+                }
+                .keyboardShortcut(.defaultAction)
             }
-            .keyboardShortcut(.defaultAction)
             Button("Abbrechen", role: .cancel) { }
         } message: {
-            Text("Packstücke und Kalkulation werden mitgelöscht. Rechnungen und die Auftragsordner bleiben erhalten.")
+            let anzahl = markierteAuftraege(markiert).compactMap { AuftragsOrdner.loeschbarerOrdner($0, alle: auftraege) }.count
+            Text(anzahl > 0
+                 ? "Die \(anzahl) Auftragsordner werden in den Papierkorb gelegt – dort lassen sie sich zurückholen. Packstücke und Kalkulation werden mitgelöscht, Rechnungen bleiben erhalten."
+                 : "Packstücke und Kalkulation werden mitgelöscht. Rechnungen bleiben erhalten.")
         }
         .alert("Hinweis", isPresented: Binding(get: { meldung != nil }, set: { if !$0 { meldung = nil } })) {
             Button("OK") { meldung = nil }

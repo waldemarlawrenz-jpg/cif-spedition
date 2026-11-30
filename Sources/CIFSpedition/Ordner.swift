@@ -53,6 +53,46 @@ enum Nummernkreis {
 // MARK: - Auftragsordner im iCloud-Laufwerk
 
 enum AuftragsOrdner {
+    /// Der Ordner, der beim Löschen eines Auftrags mitgehen darf: er muss existieren, mit der Auftragsnummer
+    /// beginnen und darf keinem anderen Auftrag gehören.
+    static func loeschbarerOrdner(_ a: Auftrag, alle: [Auftrag]) -> URL? {
+        guard !a.ordnerPfad.isEmpty, !a.nummer.isEmpty else { return nil }
+        let url = URL(fileURLWithPath: a.ordnerPfad, isDirectory: true)
+        var istOrdner: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &istOrdner), istOrdner.boolValue,
+              url.lastPathComponent.hasPrefix(a.nummer),
+              !alle.contains(where: { $0.persistentModelID != a.persistentModelID && $0.ordnerPfad == a.ordnerPfad })
+        else { return nil }
+        return url
+    }
+
+    static func dateienZahl(_ url: URL) -> Int {
+        let e = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey],
+                                               options: [.skipsHiddenFiles])
+        var n = 0
+        while let f = e?.nextObject() as? URL {
+            if (try? f.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true { n += 1 }
+        }
+        return n
+    }
+
+    /// Ordner in den Papierkorb legen (nicht endgültig löschen – im Papierkorb lässt er sich zurückholen)
+    @MainActor
+    static func inDenPapierkorb(_ ordner: [URL]) {
+        var fehler: [String] = []
+        for u in ordner {
+            do { try FileManager.default.trashItem(at: u, resultingItemURL: nil) }
+            catch { fehler.append(u.lastPathComponent) }
+        }
+        if !fehler.isEmpty {
+            let a = NSAlert()
+            a.alertStyle = .warning
+            a.messageText = "Nicht alle Ordner konnten in den Papierkorb gelegt werden"
+            a.informativeText = "Der Auftrag ist gelöscht, diese Ordner liegen noch da:\n" + fehler.joined(separator: "\n")
+            a.runModal()
+        }
+    }
+
     static var basis: URL? {
         let pfad = Einstellung.ordnerBasis.wert
         return pfad.isEmpty ? nil : URL(fileURLWithPath: pfad, isDirectory: true)
