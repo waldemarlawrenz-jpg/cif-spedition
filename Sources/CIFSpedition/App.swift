@@ -280,12 +280,12 @@ struct ContentView: View {
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.prompt = "Importieren"
-        panel.message = "Die Liste mit Ladestellen wählen (CSV mit Art, Name, Straße, PLZ, Ort)."
+        panel.message = "Die Gesamtliste wählen (CSV mit Kategorie, Name, Straße, PLZ, Ort …)."
         panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Downloads")
         guard panel.runModal() == .OK, let datei = panel.url else { return }
         let alert = NSAlert()
-        alert.messageText = "Ladestellen importiert"
-        alert.informativeText = AuftragsImport.ladestellenImportieren(aus: datei, in: context)
+        alert.messageText = "Adressen importiert"
+        alert.informativeText = AuftragsImport.gesamtlisteImportieren(aus: datei, in: context)
         alert.runModal()
     }
 

@@ -38,7 +38,7 @@ struct AuftragBefehle: Commands {
             Button("Kunden aus sevDesk importieren …") {
                 NotificationCenter.default.post(name: .cifKundenImport, object: nil)
             }
-            Button("Ladestellen aus Liste importieren …") {
+            Button("Alle Adressen aus Liste importieren …") {
                 NotificationCenter.default.post(name: .cifLadestellenImport, object: nil)
             }
             Button("Buchungsnummern aus BC-Dateien lesen") {

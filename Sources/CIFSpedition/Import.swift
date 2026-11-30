@@ -471,6 +471,26 @@ enum AuftragsImport {
         return zeilen.joined(separator: "\n")
     }
 
+    // MARK: - Gesamtliste: Kunden, Ladestellen, Terminals, Trucker in einer Datei
+
+    /// Eine CSV mit allen Adressen einlesen. Spalte „Kategorie“ (oder „Art“) sagt, was es ist.
+    /// Kunden laufen über den sevDesk-Kundenimport (gleiche Kundennummern), alles andere über den Adress-Import.
+    @MainActor
+    static func gesamtlisteImportieren(aus url: URL, in context: ModelContext) -> String {
+        guard let daten = try? Data(contentsOf: url) else { return "Die Datei konnte nicht gelesen werden." }
+        let text = String(data: daten, encoding: .utf8) ?? String(data: daten, encoding: .isoLatin1) ?? ""
+        let zeilen = Kundenliste.csvZeilen(text)
+        let kopf = (zeilen.first ?? []).map { schluessel($0) }
+        var teile: [String] = []
+        // Kunden nur, wenn die Datei ausdrücklich Kategorie „Kunde“ enthält – eine reine Ladestellenliste bleibt Ladestellenliste
+        if let k = kopf.firstIndex(of: schluessel("Kategorie")),
+           zeilen.dropFirst().contains(where: { k < $0.count && schluessel($0[k]) == "kunde" }) {
+            teile.append(kundenImportieren(aus: url, in: context))
+        }
+        teile.append(ladestellenImportieren(aus: url, in: context))
+        return teile.joined(separator: "\n\n")
+    }
+
     // MARK: - Ladestellen, Depots und Terminals aus einer Liste
 
     /// Ladestellen, Leerdepots und Terminals aus einer CSV-Liste anlegen (Spalten: Art; Name; Straße; PLZ; Ort; Hinweis).
@@ -485,17 +505,25 @@ enum AuftragsImport {
         func spalte(_ namen: String...) -> Int? {
             namen.lazy.compactMap { n in kopf.firstIndex(of: schluessel(n)) }.first
         }
-        let iArt = spalte("Art", "Rolle")
+        let iArt = spalte("Art", "Rolle", "Kategorie")
         let iName = spalte("Name") ?? 1
         let iStr = spalte("Strasse", "Straße")
         let iPlz = spalte("PLZ")
         let iOrt = spalte("Ort")
+        let iLand = spalte("Land")
+        let iUst = spalte("USt-IdNr.", "UmSt.-ID", "USt-ID")
+        let iTel = spalte("Telefon")
+        let iMail = spalte("E-Mail", "Email")
         let iHinweis = spalte("Hinweis", "Notizen")
 
-        func rolle(fuer art: String) -> PartnerRolle {
+        /// nil = gehört nicht hierher (Kunden kommen über den Kundenimport, Kürzel und die eigene Firma gar nicht)
+        func rolle(fuer art: String) -> PartnerRolle? {
             let a = schluessel(art)
+            if a == "kunde" || a.hasPrefix("eigene") || a.contains("rzel") { return nil }
             if a.hasPrefix("abgabe") || a.contains("terminal") { return .terminal }
             if a.hasPrefix("abholung") || a.contains("depot") { return .leerdepot }
+            if a.contains("trucker") || a.contains("spedition") { return .trucker }
+            if a.contains("lieferant") || a.contains("partner") || a.contains("sonstig") { return .sonstige }
             return .ladestelle
         }
 
@@ -510,17 +538,23 @@ enum AuftragsImport {
             func w(_ i: Int?) -> String { guard let i, i < f.count else { return "" }; return f[i] }
             let name = w(iName)
             guard !name.isEmpty else { continue }
-            let r = rolle(fuer: w(iArt))
+            guard let r = rolle(fuer: w(iArt)) else { continue }
             let key = kernSchluessel(name) + r.rawValue
             if let p = vorhanden[key] {
                 var geaendert = false
                 if p.strasse.isEmpty, !w(iStr).isEmpty { p.strasse = w(iStr); geaendert = true }
                 if p.plz.isEmpty, !w(iPlz).isEmpty { p.plz = w(iPlz); geaendert = true }
                 if p.ort.isEmpty, !w(iOrt).isEmpty { p.ort = w(iOrt); geaendert = true }
+                if p.land.isEmpty || (p.land == "Deutschland" && p.strasse.isEmpty), !w(iLand).isEmpty, p.land != w(iLand) { p.land = w(iLand); geaendert = true }
+                if p.ustId.isEmpty, !w(iUst).isEmpty { p.ustId = w(iUst); geaendert = true }
+                if p.telefon.isEmpty, !w(iTel).isEmpty { p.telefon = w(iTel); geaendert = true }
+                if p.email.isEmpty, !w(iMail).isEmpty { p.email = w(iMail); geaendert = true }
                 if geaendert { ergaenzt += 1 }
             } else {
                 let p = Partner(name: name, rolle: r)
                 p.strasse = w(iStr); p.plz = w(iPlz); p.ort = w(iOrt)
+                if !w(iLand).isEmpty { p.land = w(iLand) }
+                p.ustId = w(iUst); p.telefon = w(iTel); p.email = w(iMail)
                 p.notizen = w(iHinweis)
                 context.insert(p)
                 vorhanden[key] = p
@@ -528,7 +562,7 @@ enum AuftragsImport {
             }
         }
         try? context.save()
-        return "\(neu) Einträge neu angelegt, \(ergaenzt) vorhandene ergänzt.\nLadestellen, Leerdepots und Terminals findest du unter „Kunden & Partner“."
+        return "\(neu) weitere Adressen neu angelegt, \(ergaenzt) vorhandene ergänzt.\nLadestellen, Depots, Terminals, Trucker und Lieferanten findest du unter „Kunden & Partner“."
     }
 
     @MainActor
