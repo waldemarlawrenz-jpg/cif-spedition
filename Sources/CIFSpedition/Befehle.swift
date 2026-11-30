@@ -41,6 +41,9 @@ struct AuftragBefehle: Commands {
             Button("Alle Adressen aus Liste importieren …") {
                 NotificationCenter.default.post(name: .cifLadestellenImport, object: nil)
             }
+            Button("Doppelte Adressen bereinigen …") {
+                NotificationCenter.default.post(name: .cifAdressenBereinigen, object: nil)
+            }
             Button("Buchungsnummern aus BC-Dateien lesen") {
                 NotificationCenter.default.post(name: .cifBCLesen, object: nil)
             }

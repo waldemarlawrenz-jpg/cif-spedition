@@ -111,6 +111,7 @@ extension Notification.Name {
     static let cifKundenImport = Notification.Name("cifKundenImport")
     static let cifLadestellenImport = Notification.Name("cifLadestellenImport")
     static let cifBCLesen = Notification.Name("cifBCLesen")
+    static let cifAdressenBereinigen = Notification.Name("cifAdressenBereinigen")
 }
 
 struct ContentView: View {
@@ -195,6 +196,9 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: .cifLadestellenImport)) { _ in
             bereich = .partner
             DispatchQueue.main.async { ladestellenImportieren() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .cifAdressenBereinigen)) { _ in
+            adressenBereinigen()
         }
         .onReceive(NotificationCenter.default.publisher(for: .cifBCLesen)) { _ in
             Task { await buchungsnummernLesen() }
@@ -287,6 +291,28 @@ struct ContentView: View {
         alert.messageText = "Adressen importiert"
         alert.informativeText = AuftragsImport.gesamtlisteImportieren(aus: datei, in: context)
         alert.runModal()
+    }
+
+    /// Doppelte Ladestellen (gleiche Firma und Adresse wie ein Kunde oder Partner) zeigen und nach Rückfrage löschen
+    private func adressenBereinigen() {
+        let doppelte = AuftragsImport.doppelteAdressen(in: context)
+        let alert = NSAlert()
+        if doppelte.isEmpty {
+            alert.messageText = "Keine doppelten Adressen gefunden"
+            alert.informativeText = "Alles in Ordnung – es gibt keine Ladestellen, die nur eine Kopie eines Kunden oder Partners sind."
+            alert.runModal()
+            return
+        }
+        alert.alertStyle = .warning
+        alert.messageText = "\(doppelte.count) doppelte Einträge löschen?"
+        let namen = doppelte.prefix(15).map { "• \($0.name)" }.joined(separator: "\n")
+        alert.informativeText = "Diese Ladestellen sind dieselbe Firma mit derselben Adresse wie ein Kunde oder Partner und hängen an keinem Auftrag. Der Kunde bzw. Partner bleibt erhalten.\n\n"
+            + namen + (doppelte.count > 15 ? "\n… und \(doppelte.count - 15) weitere" : "")
+        alert.addButton(withTitle: "Löschen")
+        alert.addButton(withTitle: "Abbrechen")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        for p in doppelte { context.delete(p) }
+        try? context.save()
     }
 
     /// Buchungsnummern aus den BC-Dateien in den Auftragsordnern lesen (Menü „Ablage“)

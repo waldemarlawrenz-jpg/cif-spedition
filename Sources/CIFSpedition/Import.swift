@@ -491,6 +491,28 @@ enum AuftragsImport {
         return teile.joined(separator: "\n\n")
     }
 
+    // MARK: - Doppelte Adressen bereinigen
+
+    /// Ladestellen, die dieselbe Firma mit derselben Adresse wie ein Kunde oder ein Partner anderer Rolle sind
+    /// (typisch nach einem Import mit der falschen Spalte) und an keinem Auftrag hängen.
+    @MainActor
+    static func doppelteAdressen(in context: ModelContext) -> [Partner] {
+        let alle = (try? context.fetch(FetchDescriptor<Partner>())) ?? []
+        let auftraege = (try? context.fetch(FetchDescriptor<Auftrag>())) ?? []
+        var benutzt = Set<PersistentIdentifier>()
+        for a in auftraege {
+            for p in [a.kunde, a.frachtfuehrer, a.trucker, a.trucker2, a.ladestelle, a.leerdepot, a.abgabeTerminal, a.agent] {
+                if let p { benutzt.insert(p.persistentModelID) }
+            }
+        }
+        func adresse(_ p: Partner) -> String { kernSchluessel(p.name) + "|" + schluessel(p.plz) + "|" + schluessel(p.strasse) }
+        let vorbilder = Set(alle.filter { $0.rolle != .ladestelle && $0.rolle != .schiff }.map(adresse))
+        return alle.filter {
+            $0.rolle == .ladestelle && !kernSchluessel($0.name).isEmpty
+                && vorbilder.contains(adresse($0)) && !benutzt.contains($0.persistentModelID)
+        }
+    }
+
     // MARK: - Ladestellen, Depots und Terminals aus einer Liste
 
     /// Ladestellen, Leerdepots und Terminals aus einer CSV-Liste anlegen (Spalten: Art; Name; Straße; PLZ; Ort; Hinweis).
